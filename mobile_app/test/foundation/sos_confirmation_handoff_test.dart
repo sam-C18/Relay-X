@@ -1,20 +1,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:signallost/foundation/application/local_sos_envelope_factory.dart';
-import 'package:signallost/foundation/identity/installation_identity_provider.dart';
+import 'package:signallost/foundation/contracts/sos_protocol.dart';
 import 'package:signallost/main.dart';
 import 'package:signallost/models/sos_message.dart';
 
-class _MemoryIdentityStore implements InstallationIdentityStore {
-  String? value;
-
+class _Identity implements DeviceIdentityProvider {
   @override
-  Future<String?> readOriginId() async => value;
-
-  @override
-  Future<void> writeOriginId(String value) async {
-    this.value = value;
-  }
+  Future<String> getDeviceId() async => List.filled(64, 'a').join();
 }
 
 void main() {
@@ -32,8 +25,7 @@ void main() {
       deviceId: 'LEGACY_BRAND_MODEL',
     );
     final factory = LocalSosEnvelopeFactory(
-      identityProvider:
-          InstallationIdentityProvider(store: _MemoryIdentityStore()),
+      identityProvider: _Identity(),
       policy: const SosV1MessagePolicy(
         expiresAfter: Duration(minutes: 5),
         ttlSeconds: 300,

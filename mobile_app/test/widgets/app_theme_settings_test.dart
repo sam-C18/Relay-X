@@ -31,7 +31,7 @@ void main() {
     expect(find.text('RELAYX'), findsOneWidget);
     expect(find.text('PEERS'), findsOneWidget);
     expect(find.text('OUTBOX'), findsOneWidget);
-    expect(find.text('RELAY'), findsOneWidget);
+    expect(find.text('MESH'), findsOneWidget);
     expect(tester.takeException(), isNull);
     await tester.binding.setSurfaceSize(null);
   });

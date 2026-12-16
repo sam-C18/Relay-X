@@ -91,9 +91,10 @@ void main() {
   test('versioned SOS codec rejects hop counts beyond their limit', () {
     expect(
       () => SosEnvelope.fromJson({
-        'schemaVersion': '1.0',
+        'schemaVersion': '1.1',
         'messageId': 'sos-invalid',
         'originId': 'origin',
+        'nonce': 'nonce-invalid',
         'createdAt': '2026-01-01T00:00:00Z',
         'expiresAt': '2026-01-01T00:05:00Z',
         'ttlSeconds': 300,

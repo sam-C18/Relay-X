@@ -1,9 +1,10 @@
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Response
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
+from pydantic import ValidationError
 
 from ...core.database import get_db
 from ...db.models import SosRecord
@@ -27,18 +28,32 @@ def submit_sos(
     response: Response,
     db: Session = Depends(get_db),
 ) -> SosMessageResponse:
+    now = datetime.now(timezone.utc)
+    db.execute(delete(SosRecord).where(SosRecord.expires_at <= now))
+    db.flush()
+
     existing = db.get(SosRecord, message.message_id)
     if existing is not None:
         response.status_code = 200
         return _response(message.message_id, BackendSyncStatus.DUPLICATE, True)
 
-    now = datetime.now(timezone.utc)
+    replay = db.scalar(
+        select(SosRecord).where(
+            SosRecord.origin_id == message.origin_id,
+            SosRecord.nonce == message.nonce,
+        )
+    )
+    if replay is not None:
+        response.status_code = 200
+        return _response(message.message_id, BackendSyncStatus.DUPLICATE, True)
+
     if message.expires_at <= now or message.ttl_seconds <= 0:
         raise HTTPException(status_code=410, detail="SOS message has expired")
 
     record = SosRecord(
         message_id=message.message_id,
         origin_id=message.origin_id,
+        nonce=message.nonce,
         created_at=message.created_at,
         expires_at=message.expires_at,
         hop_count=message.hop_count,
@@ -69,4 +84,12 @@ def list_sos(
         .order_by(SosRecord.created_at.desc())
         .limit(limit)
     ).all()
-    return [SosMessageRequest.model_validate(record.payload) for record in records]
+    verified: list[SosMessageRequest] = []
+    for record in records:
+        try:
+            verified.append(SosMessageRequest.model_validate(record.payload))
+        except ValidationError:
+            # Older unsigned records are retained for audit but never served
+            # as authenticated active alerts.
+            continue
+    return verified

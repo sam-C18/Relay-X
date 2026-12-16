@@ -6,12 +6,6 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../contracts/sos_protocol.dart';
 
-/// Trust/key provisioning is an application policy. This API returns a key
-/// only after the caller has explicitly trusted its keyId.
-abstract interface class TrustedPublicKeyStore {
-  Future<SimplePublicKey?> findTrustedPublicKey(String keyId);
-}
-
 abstract interface class Ed25519KeyProvider {
   Future<SimpleKeyPair> loadOrCreateKeyPair();
 }
@@ -83,38 +77,18 @@ class SecureEd25519KeyProvider implements Ed25519KeyProvider {
     return 'SHA-256:$fingerprint';
   }
 
+  /// Self-certifying ID: lowercase SHA-256 hex of the Ed25519 public key.
+  Future<String> originId() async {
+    final publicKey = await (await loadOrCreateKeyPair()).extractPublicKey();
+    final digest = await Sha256().hash(publicKey.bytes);
+    return digest.bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+  }
+
   Future<String> publicKeyBase64() async => base64Encode(
         (await (await loadOrCreateKeyPair()).extractPublicKey()).bytes,
       );
-}
-
-/// Secure storage for keys admitted by an explicit local trust decision.
-/// This does not distribute keys or establish trust by itself.
-class FlutterSecureTrustedPublicKeyStore implements TrustedPublicKeyStore {
-  FlutterSecureTrustedPublicKeyStore({required SecureValueStore store})
-      : _store = store;
-
-  static const _prefix = 'relayx.security.trusted_ed25519.';
-  final SecureValueStore _store;
-
-  String _storageKey(String keyId) =>
-      '$_prefix${base64Url.encode(utf8.encode(keyId))}';
-
-  Future<void> trust(String keyId, List<int> publicKeyBytes) async {
-    if (keyId.isEmpty || publicKeyBytes.length != 32) {
-      throw ArgumentError('Expected a key ID and 32-byte Ed25519 public key');
-    }
-    await _store.write(_storageKey(keyId), base64Encode(publicKeyBytes));
-  }
-
-  @override
-  Future<SimplePublicKey?> findTrustedPublicKey(String keyId) async {
-    final encoded = await _store.read(_storageKey(keyId));
-    if (encoded == null) return null;
-    final bytes = base64Decode(encoded);
-    if (bytes.length != 32) return null;
-    return SimplePublicKey(bytes, type: KeyPairType.ed25519);
-  }
 }
 
 class Ed25519SosMessageSigner implements SosMessageSigner {
@@ -129,23 +103,28 @@ class Ed25519SosMessageSigner implements SosMessageSigner {
   @override
   Future<SosEnvelope> sign(SosEnvelope message) async {
     final pair = await _keyProvider.loadOrCreateKeyPair();
+    final publicKey = await pair.extractPublicKey();
+    final digest = await Sha256().hash(publicKey.bytes);
+    final derivedOriginId = digest.bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
+    if (message.originId != derivedOriginId) {
+      throw StateError('SOS origin ID does not match its signing key');
+    }
     final signature = await Ed25519().sign(
       _canonicalOriginBytes(message),
       keyPair: pair,
     );
     return message.withAuthentication({
       'algorithm': 'Ed25519',
-      'keyId': message.originId,
+      'publicKey': base64Encode(publicKey.bytes),
       'signature': base64Encode(signature.bytes),
     });
   }
 }
 
 class Ed25519SosMessageAuthenticator implements MessageAuthenticator {
-  Ed25519SosMessageAuthenticator({required TrustedPublicKeyStore trustedKeys})
-      : _trustedKeys = trustedKeys;
-
-  final TrustedPublicKeyStore _trustedKeys;
+  const Ed25519SosMessageAuthenticator();
 
   @override
   Future<bool> verify(SosEnvelope message) async {
@@ -153,14 +132,23 @@ class Ed25519SosMessageAuthenticator implements MessageAuthenticator {
     if (authentication == null ||
         authentication.length != 3 ||
         authentication['algorithm'] != 'Ed25519' ||
-        authentication['keyId'] != message.originId ||
+        authentication['publicKey'] is! String ||
         authentication['signature'] is! String) {
       return false;
     }
-    final keyId = authentication['keyId']! as String;
-    final publicKey = await _trustedKeys.findTrustedPublicKey(keyId);
-    if (publicKey == null) return false;
     try {
+      final publicKeyBytes =
+          base64Decode(authentication['publicKey']! as String);
+      if (publicKeyBytes.length != 32) return false;
+      final digest = await Sha256().hash(publicKeyBytes);
+      final derivedOriginId = digest.bytes
+          .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+          .join();
+      if (derivedOriginId != message.originId) return false;
+      final publicKey = SimplePublicKey(
+        publicKeyBytes,
+        type: KeyPairType.ed25519,
+      );
       final signatureBytes =
           base64Decode(authentication['signature']! as String);
       if (signatureBytes.length != 64) return false;
@@ -184,13 +172,13 @@ List<int> _canonicalOriginBytes(SosEnvelope message) {
     'latitude': location['latitude'],
     'longitude': location['longitude'],
     'accuracyMeters': location['accuracyMeters'],
-    if (location.containsKey('altitudeMeters'))
-      'altitudeMeters': location['altitudeMeters'],
+    'altitudeMeters': location['altitudeMeters'],
   };
   return utf8.encode(jsonEncode(<String, Object?>{
-    'schemaVersion': '1.0',
+    'schemaVersion': '1.1',
     'messageId': message.messageId,
     'originId': message.originId,
+    'nonce': message.nonce,
     'createdAt': message.createdAt.toUtc().toIso8601String(),
     'expiresAt': message.expiresAt.toUtc().toIso8601String(),
     'hopLimit': message.hopLimit,

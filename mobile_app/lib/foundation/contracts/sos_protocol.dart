@@ -5,6 +5,7 @@ class SosEnvelope {
   const SosEnvelope({
     required this.messageId,
     required this.originId,
+    String? nonce,
     required this.createdAt,
     required this.expiresAt,
     required this.ttlSeconds,
@@ -13,10 +14,11 @@ class SosEnvelope {
     required this.payload,
     this.status = 'active',
     this.authentication,
-  });
+  }) : nonce = nonce ?? messageId;
 
   final String messageId;
   final String originId;
+  final String nonce;
   final DateTime createdAt;
   final DateTime expiresAt;
   final int ttlSeconds;
@@ -28,9 +30,10 @@ class SosEnvelope {
 
   Map<String, Object?> toJson() => {
         ...payload,
-        'schemaVersion': '1.0',
+        'schemaVersion': '1.1',
         'messageId': messageId,
         'originId': originId,
+        'nonce': nonce,
         'createdAt': createdAt.toUtc().toIso8601String(),
         'expiresAt': expiresAt.toUtc().toIso8601String(),
         'ttlSeconds': ttlSeconds,
@@ -41,13 +44,14 @@ class SosEnvelope {
       };
 
   factory SosEnvelope.fromJson(Map<String, Object?> json) {
-    if (json['schemaVersion'] != '1.0') {
+    if (json['schemaVersion'] != '1.1') {
       throw const FormatException('Unsupported SOS schema version');
     }
     const allowedKeys = {
       'schemaVersion',
       'messageId',
       'originId',
+      'nonce',
       'createdAt',
       'expiresAt',
       'ttlSeconds',
@@ -62,6 +66,7 @@ class SosEnvelope {
     }
     final messageId = json['messageId'];
     final originId = json['originId'];
+    final nonce = json['nonce'];
     final createdAt = json['createdAt'];
     final expiresAt = json['expiresAt'];
     final ttlSeconds = json['ttlSeconds'];
@@ -72,6 +77,9 @@ class SosEnvelope {
         messageId.isEmpty ||
         originId is! String ||
         originId.isEmpty ||
+        nonce is! String ||
+        nonce.isEmpty ||
+        nonce.length > 128 ||
         createdAt is! String ||
         expiresAt is! String ||
         ttlSeconds is! int ||
@@ -115,6 +123,7 @@ class SosEnvelope {
     return SosEnvelope(
       messageId: messageId,
       originId: originId,
+      nonce: nonce,
       createdAt: parsedCreatedAt,
       expiresAt: parsedExpiresAt,
       ttlSeconds: ttlSeconds,
@@ -133,6 +142,7 @@ class SosEnvelope {
   SosEnvelope withAuthentication(Map<String, Object?> value) => SosEnvelope(
         messageId: messageId,
         originId: originId,
+        nonce: nonce,
         createdAt: createdAt,
         expiresAt: expiresAt,
         ttlSeconds: ttlSeconds,

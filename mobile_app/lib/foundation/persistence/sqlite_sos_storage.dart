@@ -153,7 +153,7 @@ class SqliteSosStorage implements BackendSyncQueue {
       : messages = SqliteMessageStore._(_database),
         outbox = SqliteBackendSyncOutbox._(_database);
 
-  static const schemaVersion = 2;
+  static const schemaVersion = 3;
   static const _backendStatuses = {
     'pending',
     'queued',
@@ -206,6 +206,7 @@ class SqliteSosStorage implements BackendSyncQueue {
       CREATE TABLE seen_messages (
         message_id TEXT PRIMARY KEY NOT NULL,
         origin_id TEXT NOT NULL,
+        nonce TEXT NOT NULL,
         created_at TEXT NOT NULL,
         expires_at TEXT NOT NULL,
         accepted_at TEXT NOT NULL,
@@ -225,6 +226,7 @@ class SqliteSosStorage implements BackendSyncQueue {
       )
     ''');
     if (version >= 2) await _createQueueIndex(db);
+    if (version >= 3) await _createReplayIndex(db);
   }
 
   static Future<void> _upgradeSchema(
@@ -233,11 +235,48 @@ class SqliteSosStorage implements BackendSyncQueue {
     int newVersion,
   ) async {
     if (oldVersion < 2 && newVersion >= 2) await _createQueueIndex(db);
+    if (oldVersion < 3 && newVersion >= 3) {
+      final columns = await db.rawQuery('PRAGMA table_info(seen_messages)');
+      if (!columns.any((column) => column['name'] == 'nonce')) {
+        await db.execute(
+          "ALTER TABLE seen_messages ADD COLUMN nonce TEXT NOT NULL DEFAULT ''",
+        );
+        await db.execute(
+          "UPDATE seen_messages SET nonce = message_id WHERE nonce = ''",
+        );
+      }
+      final queuedRows = await db.query(
+        'backend_sync_outbox',
+        columns: ['message_id', 'payload_json'],
+      );
+      for (final row in queuedRows) {
+        final payload = jsonDecode(row['payload_json']! as String);
+        if (payload is Map && payload['schemaVersion'] == '1.1') continue;
+        final messageId = row['message_id']! as String;
+        await db.update(
+          'seen_messages',
+          {'backend_sync_status': 'expired'},
+          where: 'message_id = ?',
+          whereArgs: [messageId],
+        );
+        await db.delete(
+          'backend_sync_outbox',
+          where: 'message_id = ?',
+          whereArgs: [messageId],
+        );
+      }
+      await _createReplayIndex(db);
+    }
   }
 
   static Future<void> _createQueueIndex(DatabaseExecutor db) => db.execute(
         'CREATE INDEX idx_backend_sync_outbox_next_attempt_at '
         'ON backend_sync_outbox(next_attempt_at, enqueued_at)',
+      );
+
+  static Future<void> _createReplayIndex(DatabaseExecutor db) => db.execute(
+        'CREATE UNIQUE INDEX idx_seen_messages_origin_nonce '
+        'ON seen_messages(origin_id, nonce)',
       );
 
   /// Inserts deduplication metadata and its canonical v1 sync payload in one
@@ -251,13 +290,20 @@ class SqliteSosStorage implements BackendSyncQueue {
     _codec.decode(payload);
     final now = (acceptedAt ?? DateTime.now()).toUtc().toIso8601String();
     return _database.transaction((transaction) async {
+      await transaction.rawDelete(
+        '''DELETE FROM seen_messages
+           WHERE expires_at <= ?
+             AND message_id NOT IN (SELECT message_id FROM backend_sync_outbox)''',
+        [now],
+      );
       await transaction.rawInsert(
         '''INSERT OR IGNORE INTO seen_messages
-           (message_id, origin_id, created_at, expires_at, accepted_at, backend_sync_status)
-           VALUES (?, ?, ?, ?, ?, 'queued')''',
+           (message_id, origin_id, nonce, created_at, expires_at, accepted_at, backend_sync_status)
+           VALUES (?, ?, ?, ?, ?, ?, 'queued')''',
         [
           message.messageId,
           message.originId,
+          message.nonce,
           message.createdAt.toUtc().toIso8601String(),
           message.expiresAt.toUtc().toIso8601String(),
           now,

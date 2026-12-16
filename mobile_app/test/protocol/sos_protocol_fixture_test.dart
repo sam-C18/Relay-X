@@ -14,7 +14,7 @@ void main() {
         as Map<String, dynamic>;
 
     expect(message.messageId, 'relayx-test-0001');
-    expect(message.originId, '7aa5f73c-6b7d-4eb3-b0d5-0f911c55d122');
+    expect(message.originId, fixture['originId']);
     expect(message.ttlSeconds, 600);
     expect(message.hopCount, 0);
     expect(message.hopLimit, 8);

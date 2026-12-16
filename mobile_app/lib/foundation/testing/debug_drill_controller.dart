@@ -4,6 +4,7 @@ import 'dart:convert';
 import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:flutter/services.dart';
+import 'package:uuid/uuid.dart';
 
 import '../application/inbound_coordinator.dart';
 import '../application/local_sos_envelope_factory.dart';
@@ -36,9 +37,7 @@ class DebugDrillController {
   final Ed25519SosMessageSigner _signer;
   final Map<String, Object?> _fixture;
 
-  static Future<DebugDrillController> create({
-    required String localOriginId,
-  }) async {
+  static Future<DebugDrillController> create() async {
     if (!kDebugMode) {
       throw StateError('Drill mode is available only in debug builds');
     }
@@ -47,11 +46,11 @@ class DebugDrillController {
       await rootBundle.loadString('assets/fixtures/sos-message-v1-active.json'),
     ) as Map);
     final keyPair = await Ed25519().newKeyPair();
-    final fixtureOriginId = fixtureJson['originId']! as String;
-    final authenticator = _FixtureOnlyDrillAuthenticator(
-      fixtureOriginId: fixtureOriginId,
-      fixtureMessageId: fixtureJson['messageId']! as String,
-    );
+    final publicKey = await keyPair.extractPublicKey();
+    final localOriginId = (await Sha256().hash(publicKey.bytes))
+        .bytes
+        .map((byte) => byte.toRadixString(16).padLeft(2, '0'))
+        .join();
     final communication = MockCommunicationPort();
     final outbox = MockBackendSyncOutbox();
     final coordinator = InboundCoordinator(
@@ -59,7 +58,7 @@ class DebugDrillController {
       repository: SosRepository(),
       relayStrategy: const _DeferredDrillRelayStrategy(),
       codec: const JsonSosPayloadCodec(),
-      authenticator: authenticator,
+      authenticator: const Ed25519SosMessageAuthenticator(),
       backendQueue: outbox,
       localDeviceId: localOriginId,
     );
@@ -80,7 +79,7 @@ class DebugDrillController {
   Future<String> simulateIncoming() async {
     final message = _fixtureMessage(
       messageId: '${_fixture['messageId']}-incoming',
-      originId: _fixture['originId']! as String,
+      originId: localOriginId,
     );
     final signed = await _signer.sign(message);
     _communication.injectIncoming(
@@ -125,6 +124,7 @@ class DebugDrillController {
     final json = Map<String, Object?>.from(_fixture)
       ..['messageId'] = messageId
       ..['originId'] = originId
+      ..['nonce'] = const Uuid().v4()
       ..['createdAt'] = now.toIso8601String()
       ..['expiresAt'] = now.add(const Duration(minutes: 10)).toIso8601String();
     final location = Map<String, Object?>.from(json['location']! as Map)
@@ -153,26 +153,6 @@ class _DrillKeyProvider implements Ed25519KeyProvider {
 
   @override
   Future<SimpleKeyPair> loadOrCreateKeyPair() async => keyPair;
-}
-
-class _FixtureOnlyDrillAuthenticator implements MessageAuthenticator {
-  const _FixtureOnlyDrillAuthenticator({
-    required this.fixtureOriginId,
-    required this.fixtureMessageId,
-  });
-
-  final String fixtureOriginId;
-  final String fixtureMessageId;
-
-  @override
-  Future<bool> verify(SosEnvelope message) async {
-    final authentication = message.authentication;
-    return message.originId == fixtureOriginId &&
-        message.messageId == '$fixtureMessageId-incoming' &&
-        authentication?['algorithm'] == 'Ed25519' &&
-        authentication?['keyId'] == fixtureOriginId &&
-        authentication?['signature'] is String;
-  }
 }
 
 class _DeferredDrillRelayStrategy implements RelayStrategy {

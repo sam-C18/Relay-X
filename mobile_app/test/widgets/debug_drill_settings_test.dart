@@ -3,16 +3,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:signallost/foundation/testing/debug_drill_controller.dart';
 import 'package:signallost/screens/settings_screen.dart';
 
-const _localOriginId = 'synthetic-local-origin';
 const _fingerprint = 'SHA-256:00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF:'
     '00:11:22:33:44:55:66:77:88:99:AA:BB:CC:DD:EE:FF';
 
 void main() {
   test('debug controller accepts the signed fixture through coordinator',
       () async {
-    final controller = await DebugDrillController.create(
-      localOriginId: _localOriginId,
-    );
+    final controller = await DebugDrillController.create();
 
     final messageId = await controller.simulateIncoming();
 
@@ -47,9 +44,7 @@ void main() {
 
   testWidgets('synthetic SOS drills are not exposed in app settings',
       (tester) async {
-    final controller = await DebugDrillController.create(
-      localOriginId: _localOriginId,
-    );
+    final controller = await DebugDrillController.create();
     await tester.pumpWidget(MaterialApp(
       home: SettingsScreen(drillController: controller),
     ));

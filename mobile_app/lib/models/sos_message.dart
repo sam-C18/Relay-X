@@ -8,7 +8,7 @@ class SosMessage {
   final DateTime timestamp;
   final int relayCount;
   final bool isActive;
-  final String? deviceId; // Device that originated the SOS (brand + model)
+  final String? deviceId; // Legacy UI metadata; never used as v1 identity.
 
   SosMessage({
     required this.messageId,

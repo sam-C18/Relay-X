@@ -2,7 +2,9 @@ from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy import inspect, text
 from sqlalchemy.orm import sessionmaker
+import json
 
 from .api.v1.router import router as v1_router
 from .core.database import engine
@@ -16,6 +18,33 @@ def create_app(database_engine=engine) -> FastAPI:
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
         Base.metadata.create_all(bind=database_engine)
+        if database_engine.dialect.name == "sqlite":
+            columns = {
+                column["name"]
+                for column in inspect(database_engine).get_columns("sos_messages")
+            }
+            with database_engine.begin() as connection:
+                if "nonce" not in columns:
+                    connection.execute(
+                        text("ALTER TABLE sos_messages ADD COLUMN nonce VARCHAR(128)")
+                    )
+                old_rows = connection.execute(
+                    text("SELECT message_id, payload FROM sos_messages WHERE nonce IS NULL")
+                ).all()
+                for message_id, payload in old_rows:
+                    if isinstance(payload, str):
+                        payload = json.loads(payload)
+                    nonce = payload.get("nonce") if isinstance(payload, dict) else None
+                    connection.execute(
+                        text("UPDATE sos_messages SET nonce = :nonce WHERE message_id = :id"),
+                        {"nonce": nonce or message_id, "id": message_id},
+                    )
+                connection.execute(
+                    text(
+                        "CREATE UNIQUE INDEX IF NOT EXISTS uq_sos_origin_nonce "
+                        "ON sos_messages(origin_id, nonce)"
+                    )
+                )
         yield
 
     application = FastAPI(

@@ -12,7 +12,7 @@ REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
 CONTRACTS = REPOSITORY_ROOT / "contracts"
 
 
-def test_shared_v1_fixture_passes_json_schema_and_pydantic():
+def test_shared_v1_1_fixture_passes_json_schema_and_pydantic():
     schema = json.loads((CONTRACTS / "sos-message.schema.json").read_text())
     fixture = json.loads(
         (CONTRACTS / "fixtures" / "sos-message-v1-active.json").read_text()
@@ -25,27 +25,21 @@ def test_shared_v1_fixture_passes_json_schema_and_pydantic():
     message = SosMessageRequest.model_validate(fixture)
 
     assert message.message_id == "relayx-test-0001"
-    assert str(message.origin_id) == "7aa5f73c-6b7d-4eb3-b0d5-0f911c55d122"
+    assert message.origin_id == "139e3940e64b5491722088d9a0d741628fc826e09475d341a780acde3c4b8070"
     assert message.hop_count == 0
     assert message.ttl_seconds == 600
 
 
-def test_signed_v1_message_authentication_shape_matches_schema_and_pydantic():
+def test_signed_v1_1_message_authentication_shape_and_signature_are_valid():
     schema = json.loads((CONTRACTS / "sos-message.schema.json").read_text())
     fixture = json.loads(
         (CONTRACTS / "fixtures" / "sos-message-v1-active.json").read_text()
     )
-    fixture["authentication"] = {
-        "algorithm": "Ed25519",
-        "keyId": fixture["originId"],
-        "signature": "A" * 86 + "==",
-    }
-
     Draft202012Validator(schema).validate(fixture)
     message = SosMessageRequest.model_validate(fixture)
     assert message.authentication is not None
     assert message.authentication.algorithm == "Ed25519"
-    assert message.authentication.key_id == message.origin_id
+    assert len(message.authentication.public_key) == 44
 
 
 def test_peer_and_backend_status_contracts_are_separate():

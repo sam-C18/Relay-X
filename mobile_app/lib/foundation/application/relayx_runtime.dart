@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 import '../adapters/ble_communication_adapter.dart';
@@ -53,7 +51,6 @@ class RelayxRuntime {
     required this.nearbyAdapter,
     required this.localOriginId,
     required this.keyProvider,
-    required this.trustedKeys,
     required this.backendSyncWorker,
   });
 
@@ -66,7 +63,6 @@ class RelayxRuntime {
   final NearbyCommunicationAdapter nearbyAdapter;
   final String localOriginId;
   final SecureEd25519KeyProvider keyProvider;
-  final FlutterSecureTrustedPublicKeyStore trustedKeys;
   final BackendSyncWorker backendSyncWorker;
 
   Future<String> localPublicKeyFingerprint() =>
@@ -74,25 +70,14 @@ class RelayxRuntime {
 
   Future<String> localPublicKeyBase64() => keyProvider.publicKeyBase64();
 
-  Future<void> trustPeerKey(String originId, String publicKeyBase64) async {
-    final decoded = base64Decode(publicKeyBase64.trim());
-    if (decoded.length != 32) {
-      throw const FormatException('Public key must be a 32-byte Ed25519 key');
-    }
-    await trustedKeys.trust(originId.trim(), decoded);
-  }
-
   static Future<RelayxRuntime> createDefault({
     RelayStrategy relayStrategy = const ConnectedPeersRelayStrategy(),
   }) async {
     const secureStorage = FlutterSecureStorage();
     final secureValues = FlutterSecureValueStore(storage: secureStorage);
     final keyProvider = SecureEd25519KeyProvider(store: secureValues);
-    final trustedKeys = FlutterSecureTrustedPublicKeyStore(store: secureValues);
-    final identityProvider = InstallationIdentityProvider(
-      store: SharedPreferencesInstallationIdentityStore(),
-    );
-    final originId = await identityProvider.getOriginId();
+    final identityProvider = Ed25519DeviceIdentityProvider(keyProvider);
+    final originId = await identityProvider.getDeviceId();
     final storage = await SqliteSosStorage.open();
     final backendSyncWorker = BackendSyncWorker(
       storage: storage,
@@ -106,8 +91,7 @@ class RelayxRuntime {
     // second working relay path.
     final communication = MultiTransportCommunicationPort([nearby]);
     const codec = JsonSosPayloadCodec();
-    final authenticator =
-        Ed25519SosMessageAuthenticator(trustedKeys: trustedKeys);
+    const authenticator = Ed25519SosMessageAuthenticator();
     final coordinator = InboundCoordinator(
       communication: communication,
       repository: SosRepository(),
@@ -140,7 +124,6 @@ class RelayxRuntime {
       nearbyAdapter: nearby,
       localOriginId: originId,
       keyProvider: keyProvider,
-      trustedKeys: trustedKeys,
       backendSyncWorker: backendSyncWorker,
     );
   }

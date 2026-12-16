@@ -1,7 +1,8 @@
 {
-  "schemaVersion": "1.0",
+  "schemaVersion": "1.1",
   "messageId": "relayx-test-0001",
-  "originId": "7aa5f73c-6b7d-4eb3-b0d5-0f911c55d122",
+  "originId": "139e3940e64b5491722088d9a0d741628fc826e09475d341a780acde3c4b8070",
+  "nonce": "relayx-test-nonce-0001",
   "createdAt": "2026-01-01T12:00:00Z",
   "expiresAt": "2026-01-01T12:10:00Z",
   "ttlSeconds": 600,
@@ -13,5 +14,10 @@
     "longitude": 0.0,
     "accuracyMeters": 0.0,
     "altitudeMeters": null
+  },
+  "authentication": {
+    "algorithm": "Ed25519",
+    "publicKey": "O2onvM62pC1io6jQKm8Nc2UyFXcd4kOmOsBIoYtZ2ik=",
+    "signature": "zVXqjAfHPEr38T1nNzsA6zSuuCJXY5xEAQ4yuZyVs6xsA20I1wv2r/1qb/ozqPURgA70y3MRKA5En2BB3sIYCg=="
   }
 }

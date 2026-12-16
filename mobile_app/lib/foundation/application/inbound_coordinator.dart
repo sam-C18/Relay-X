@@ -55,15 +55,23 @@ class InboundCoordinator {
     try {
       final message = _codec.decode(frame.payload);
       final now = DateTime.now().toUtc();
-      if (!message.expiresAt.isAfter(now) || message.ttlSeconds == 0) return;
-      if (!await _authenticator.verify(message)) return;
+      if (!message.expiresAt.isAfter(now) ||
+          message.createdAt.isAfter(now.add(const Duration(minutes: 2))) ||
+          message.ttlSeconds == 0) {
+        return;
+      }
+      if (!await _authenticator.verify(message)) {
+        return;
+      }
 
       // SQLite acceptance atomically claims the messageId and creates its
       // backend outbox row. This is shared across BLE and Nearby and survives
       // process restarts, unlike the legacy in-memory repository cache.
       final acceptance = await _backendQueue.enqueue(message);
       if (acceptance == BackendSyncEnqueueResult.duplicate) return;
-      if (message.hopCount >= message.hopLimit) return;
+      if (message.hopCount >= message.hopLimit) {
+        return;
+      }
       final decision = await _relayStrategy.decide(RelayContext(
         messageId: message.messageId,
         hopCount: message.hopCount,
@@ -79,6 +87,7 @@ class InboundCoordinator {
       final forwarded = SosEnvelope(
         messageId: message.messageId,
         originId: message.originId,
+        nonce: message.nonce,
         createdAt: message.createdAt,
         expiresAt: message.expiresAt,
         ttlSeconds: remainingTtl < message.ttlSeconds
@@ -97,7 +106,7 @@ class InboundCoordinator {
         }
       }
     } catch (_) {
-      // Malformed/untrusted frames are dropped. Production telemetry should
+      // Malformed or invalidly signed frames are dropped. Production telemetry should
       // report categorized failures without logging SOS coordinates or payloads.
     }
   }

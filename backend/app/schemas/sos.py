@@ -1,7 +1,12 @@
-from datetime import datetime, timezone
+import base64
+import hashlib
+import json
+from datetime import datetime, timedelta, timezone
 from enum import StrEnum
 from typing import Literal
 
+from cryptography.exceptions import InvalidSignature
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -18,16 +23,17 @@ class Ed25519Authentication(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
     algorithm: Literal["Ed25519"]
-    key_id: str = Field(alias="keyId", min_length=1, max_length=128)
+    public_key: str = Field(alias="publicKey", min_length=44, max_length=44)
     signature: str = Field(pattern=r"^[A-Za-z0-9+/]{86}==$")
 
 
 class SosMessageRequest(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
 
-    schema_version: Literal["1.0"] = Field(alias="schemaVersion")
+    schema_version: Literal["1.1"] = Field(alias="schemaVersion")
     message_id: str = Field(alias="messageId", min_length=1, max_length=128)
-    origin_id: str = Field(alias="originId", min_length=1, max_length=128)
+    origin_id: str = Field(alias="originId", pattern=r"^[0-9a-f]{64}$")
+    nonce: str = Field(min_length=1, max_length=128)
     created_at: datetime = Field(alias="createdAt")
     expires_at: datetime = Field(alias="expiresAt")
     ttl_seconds: int = Field(alias="ttlSeconds", ge=0)
@@ -35,7 +41,7 @@ class SosMessageRequest(BaseModel):
     hop_limit: int = Field(alias="hopLimit", ge=0)
     status: Literal["active", "cancelled"]
     location: Location
-    authentication: Ed25519Authentication | None = None
+    authentication: Ed25519Authentication
 
     @field_validator("created_at", "expires_at")
     @classmethod
@@ -56,8 +62,44 @@ class SosMessageRequest(BaseModel):
     def hop_count_must_not_exceed_limit(self) -> "SosMessageRequest":
         if self.hop_count > self.hop_limit:
             raise ValueError("hopCount must not exceed hopLimit")
-        if self.authentication and self.authentication.key_id != self.origin_id:
-            raise ValueError("authentication.keyId must match originId")
+        public_key_bytes = base64.b64decode(
+            self.authentication.public_key, validate=True
+        )
+        if len(public_key_bytes) != 32:
+            raise ValueError("authentication.publicKey must be 32 bytes")
+        if hashlib.sha256(public_key_bytes).hexdigest() != self.origin_id:
+            raise ValueError("originId must be SHA-256 of authentication.publicKey")
+        if self.created_at > datetime.now(timezone.utc) + timedelta(minutes=2):
+            raise ValueError("createdAt is too far in the future")
+
+        signed_location = {
+            "latitude": self.location.latitude,
+            "longitude": self.location.longitude,
+            "accuracyMeters": self.location.accuracy_meters,
+            "altitudeMeters": self.location.altitude_meters,
+        }
+        canonical = json.dumps(
+            {
+                "schemaVersion": "1.1",
+                "messageId": self.message_id,
+                "originId": self.origin_id,
+                "nonce": self.nonce,
+                "createdAt": self.created_at.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "expiresAt": self.expires_at.isoformat(timespec="milliseconds").replace("+00:00", "Z"),
+                "hopLimit": self.hop_limit,
+                "status": self.status,
+                "location": signed_location,
+            },
+            separators=(",", ":"),
+            ensure_ascii=False,
+        ).encode("utf-8")
+        try:
+            Ed25519PublicKey.from_public_bytes(public_key_bytes).verify(
+                base64.b64decode(self.authentication.signature, validate=True),
+                canonical,
+            )
+        except (InvalidSignature, ValueError) as error:
+            raise ValueError("SOS origin signature is invalid") from error
         return self
 
 

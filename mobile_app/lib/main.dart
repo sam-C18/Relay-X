@@ -1,6 +1,7 @@
 import 'package:flutter/foundation.dart' show kIsWeb;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'screens/home_screen.dart';
 import 'screens/sos_active_screen.dart';
 import 'screens/sos_sent_screen.dart';
@@ -10,6 +11,7 @@ import 'models/sos_message.dart';
 import 'foundation/application/relayx_runtime.dart';
 import 'foundation/application/local_sos_envelope_factory.dart';
 import 'foundation/identity/installation_identity_provider.dart';
+import 'foundation/security/ed25519_sos_authentication.dart';
 import 'foundation/contracts/network_status_monitor.dart';
 import 'foundation/contracts/connectivity_status_monitor.dart';
 import 'widgets/app_theme.dart';
@@ -72,9 +74,11 @@ class SignalLostApp extends StatelessWidget {
   final RelayxRuntime? runtime;
   final NetworkStatusMonitor? networkStatusMonitor;
 
-  static final _installationIdentityProvider = InstallationIdentityProvider(
-    store: SharedPreferencesInstallationIdentityStore(),
+  static final _fallbackKeyProvider = SecureEd25519KeyProvider(
+    store: FlutterSecureValueStore(storage: const FlutterSecureStorage()),
   );
+  static final _installationIdentityProvider =
+      Ed25519DeviceIdentityProvider(_fallbackKeyProvider);
 
   LocalSosEnvelopeFactory get _localSosEnvelopeFactory =>
       runtime?.envelopeFactory ??
@@ -123,7 +127,6 @@ class SignalLostApp extends StatelessWidget {
                 localKeyFingerprint: runtime?.localPublicKeyFingerprint,
                 localOriginId: runtime?.localOriginId,
                 localPublicKeyBase64: runtime?.localPublicKeyBase64,
-                trustPeerKey: runtime?.trustPeerKey,
               ),
         },
         onGenerateRoute: (settings) {

@@ -1,6 +1,6 @@
 import '../../models/sos_message.dart';
 import '../contracts/sos_protocol.dart';
-import '../identity/installation_identity_provider.dart';
+import 'package:uuid/uuid.dart';
 
 /// Protocol lifetime settings. All values must be supplied by composition;
 /// this configuration does not choose or encode a relay strategy.
@@ -40,22 +40,30 @@ class ConfirmedSosMessage {
 /// Converts a locally originated, user-confirmed legacy model to protocol v1.
 class LocalSosEnvelopeFactory {
   LocalSosEnvelopeFactory({
-    required InstallationIdentityProvider identityProvider,
+    required DeviceIdentityProvider identityProvider,
     required SosV1MessagePolicy policy,
+    Uuid uuid = const Uuid(),
   })  : _identityProvider = identityProvider,
+        _uuid = uuid,
         _policy = policy {
     _policy.validate();
   }
 
-  final InstallationIdentityProvider _identityProvider;
+  final DeviceIdentityProvider _identityProvider;
+  final Uuid _uuid;
   final SosV1MessagePolicy _policy;
 
   Future<ConfirmedSosMessage> createConfirmed(SosMessage message) async {
-    final originId = await _identityProvider.getOriginId();
-    final createdAt = message.timestamp.toUtc();
+    final originId = await _identityProvider.getDeviceId();
+    final sourceTime = message.timestamp.toUtc();
+    final createdAt = DateTime.fromMillisecondsSinceEpoch(
+      sourceTime.millisecondsSinceEpoch,
+      isUtc: true,
+    );
     final envelope = SosEnvelope(
       messageId: message.messageId,
       originId: originId,
+      nonce: _uuid.v4(),
       createdAt: createdAt,
       expiresAt: createdAt.add(_policy.expiresAfter),
       ttlSeconds: _policy.ttlSeconds,

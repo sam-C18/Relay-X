@@ -1,19 +1,19 @@
-# SOS Protocol v1
+# SOS Protocol v1.1
 
 The canonical JSON shape is `contracts/sos-message.schema.json`; delivery states are `contracts/delivery-status.schema.json`. Field names on the wire are camelCase. Timestamps must include a timezone and are normalized to UTC by the API.
 
-The shared fixture `contracts/fixtures/sos-message-v1-active.json` is the cross-language compatibility example used by Dart and backend tests. Its `originId` is an opaque installation identity: generate a random UUID v4 once per app installation and persist it in app-private storage so it survives process restarts. Never derive it from device brand/model, Bluetooth address, or another hardware identifier. Reinstallation creates a new installation identity. An opaque ID alone does not authenticate a sender. Mobile now signs v1 origin fields with Ed25519 and stores the private seed in platform secure storage. A receiver accepts a signature only when `keyId` equals `originId` and that key is explicitly present in its trusted-key store. Key distribution, peer enrollment, rotation, revocation, and recovery are not implemented, so production trust is incomplete and unknown keys are rejected.
+The shared fixture `contracts/fixtures/sos-message-v1-active.json` is the cross-language compatibility example used by Dart and backend validation. On first launch, the app generates and securely stores an Ed25519 keypair. `originId` is lowercase SHA-256 hex of the raw 32-byte public key. Each signed packet includes that public key, a random nonce, timestamps, and the SOS payload. Receivers derive the ID from the included key and verify the Ed25519 signature; no pre-shared key list or manual peer enrollment is needed. This proves control of the key and packet integrity, not a real-world identity. Reinstallation creates a new identity.
 
 Legacy mobile messages have no trustworthy `originId` or v1 envelope metadata. A future adapter may map a locally created legacy SOS to v1 using the current installation identity. It must not infer identity for a received legacy frame from its `deviceId`; until a safe legacy migration policy exists, such a frame must not be forwarded or uploaded as an authenticated v1 message.
 
 ## Identity and duplicate detection
 
-- `messageId` is assigned once by the origin, remains unchanged across relays/transports/backend sync, and is the deduplication key. Do not use relay count, peer ID, or payload hash as a substitute.
+- `messageId` is assigned once by the origin and remains unchanged across relays, transports, and backend sync. The origin also generates a random per-message `nonce`; receivers deduplicate on message ID and `(originId, nonce)`.
 - Receivers validate schema, expiry, bounds, and origin authentication before accepting an SOS.
 - Claiming a message ID in a local seen-message store must be atomic across simultaneous BLE/P2P arrivals. Duplicate frames must not fan out multiple peer relays.
-- Retain seen IDs for at least the maximum message lifetime plus the documented clock-skew allowance. Persist across process restarts where the product reliability target requires it.
-- The local MessageStore is limited to deduplication metadata (message ID, origin ID, and expiry); it does not retain a second general-purpose copy of every SOS payload. The durable backend sync queue is the separate persisted payload owner until backend acknowledgement. This does not decide whether peer relay sends need their own durable queue; that remains outside this protocol step.
-- Backend ingestion is idempotent on `messageId`; retries must return a duplicate acknowledgement instead of creating another record.
+- The mobile seen-set is persisted in SQLite and prunes expired entries when new messages are accepted. The backend also enforces unique message IDs and origin/nonces.
+- The local MessageStore is limited to deduplication metadata. The durable backend sync queue owns the persisted payload until backend acknowledgement.
+- Backend ingestion is idempotent on message ID and origin/nonce; retries return a duplicate acknowledgement instead of creating another record.
 - Deduplication state and relay policy are separate concerns. A seen-message store does not choose which peers receive a relay.
 
 ## Lifetime and hops
@@ -44,6 +44,6 @@ No delivery status means emergency responders have received, acknowledged, or ac
 
 ## Authentication extension
 
-The v1 `authentication` object used by the mobile implementation has `algorithm: "Ed25519"`, `keyId` (equal to the message `originId`), and a base64 Ed25519 `signature`. The signature covers a deterministic JSON representation of `schemaVersion`, `messageId`, `originId`, `createdAt`, `expiresAt`, `hopLimit`, `status`, and the complete `location` object. Relays may decrement `ttlSeconds` and increment `hopCount`; those two mutable fields are excluded. The signature is preserved unchanged during forwarding.
+The v1.1 `authentication` object has `algorithm: "Ed25519"`, the base64 raw Ed25519 `publicKey`, and a base64 `signature`. The signature covers a deterministic JSON representation of `schemaVersion`, `messageId`, `originId`, `nonce`, `createdAt`, `expiresAt`, `hopLimit`, `status`, and the complete `location` object. Relays may decrement `ttlSeconds` and increment `hopCount`; those mutable fields are excluded. The signature is preserved unchanged during forwarding. Both mobile receivers and the API verify the public-key hash and signature before accepting a packet.
 
-The implementation provides Ed25519 signing, verification, secure private-seed persistence, and a secure trusted-public-key store. The backend currently validates the authentication field shape but does not cryptographically verify it. The mobile implementation does not establish trust or distribute public keys. The default app trust store is empty, therefore messages from unknown peers fail authentication and are not persisted or relayed. Test fixtures use deterministic known keys; this does not constitute production key provisioning or a completed identity system.
+The implementation provides Ed25519 signing and verification, secure private-seed persistence, self-certifying origin IDs, timestamp checks, and persistent nonce replay deduplication. The ID authenticates possession of a key only; it does not establish that the sender is a person, prevent a malicious user creating many keys, or provide key revocation/recovery.

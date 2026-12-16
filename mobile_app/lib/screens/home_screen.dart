@@ -55,6 +55,8 @@ class _HomeScreenState extends State<HomeScreen> {
   SosMessage? _sentMessage;
   bool _showDetails = false;
   Timer? _tipTimer;
+  Timer? _peerRefreshTimer;
+  Timer? _outboxRefreshTimer;
   int _tipIndex = 0;
 
   static const _calmTips = [
@@ -83,6 +85,12 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void initState() {
     super.initState();
+    _peerRefreshTimer = Timer.periodic(const Duration(seconds: 1), (_) {
+      if (mounted) setState(() {});
+    });
+    _outboxRefreshTimer = Timer.periodic(const Duration(seconds: 5), (_) {
+      _refreshOutboxCount();
+    });
     _bleAdapter = kIsWeb || !widget.enablePlatformServices
         ? null
         : BleCommunicationAdapter();
@@ -239,6 +247,8 @@ class _HomeScreenState extends State<HomeScreen> {
   @override
   void dispose() {
     _tipTimer?.cancel();
+    _peerRefreshTimer?.cancel();
+    _outboxRefreshTimer?.cancel();
     _bleStatusSubscription?.cancel();
     unawaited(_bleAdapter?.dispose());
     super.dispose();
@@ -490,13 +500,13 @@ class _HomeScreenState extends State<HomeScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text('LOCAL READINESS',
+                Text('DEVICE IDENTITY',
                     style: TextStyle(
                         color: AppTheme.textMuted,
                         fontSize: 9,
                         fontWeight: FontWeight.w700)),
                 const SizedBox(height: 3),
-                Text('Offline Broadcast Ready · Coordinates Protected',
+                Text('SOS is signed on this device. Peer delivery is unconfirmed.',
                     style: TextStyle(
                         color: AppTheme.textPrimary,
                         fontSize: 11,
@@ -637,8 +647,20 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildStatusCards(bool compact) {
-    final peerCount = (widget.blePort?.connectedPeerIds.length ?? 0) +
-        (widget.nearbyPort?.connectedPeerIds.length ?? 0);
+    final peerIds = <String>{
+      ...?widget.blePort?.connectedPeerIds,
+      ...?widget.nearbyPort?.connectedPeerIds,
+    };
+    final peerCount = peerIds.length;
+    final nearbyState = widget.nearbyPort?.state;
+    final meshState = switch (nearbyState) {
+      null => 'UNAVAILABLE',
+      TransportState.ready => 'READY',
+      TransportState.starting => 'STARTING',
+      TransportState.stopped => 'STOPPED',
+      TransportState.unavailable => 'UNAVAILABLE',
+      TransportState.failed => 'FAILED',
+    };
     final spacing =
         AppTheme.cardDensity.value == RelayxCardDensity.compact ? 7.0 : 10.0;
     final cardHeight = compact ? 66.0 : 74.0;
@@ -666,10 +688,12 @@ class _HomeScreenState extends State<HomeScreen> {
         Expanded(
             child: _StatusCard(
                 icon: Icons.route_outlined,
-                label: 'RELAY',
-                value: 'v1 · ACTIVE',
+                label: 'MESH',
+                value: meshState,
                 height: cardHeight,
-                color: AppTheme.textSecondary)),
+                color: nearbyState == TransportState.ready
+                    ? AppTheme.activePeer
+                    : AppTheme.textMuted)),
       ],
     );
   }

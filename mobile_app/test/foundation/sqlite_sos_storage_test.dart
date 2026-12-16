@@ -39,7 +39,7 @@ void main() {
     final db = databaseFactoryFfi;
     final opened = await db.openDatabase(databasePath);
     expect(
-        (await opened.rawQuery('PRAGMA user_version')).single.values.single, 2);
+        (await opened.rawQuery('PRAGMA user_version')).single.values.single, 3);
     expect(await opened.query('seen_messages'), isEmpty);
     expect(await opened.query('backend_sync_outbox'), isEmpty);
     expect(

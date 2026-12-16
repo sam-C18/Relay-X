@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 import '../models/sos_message.dart';
 import '../foundation/contracts/sos_protocol.dart';
 import '../foundation/application/local_sos_envelope_factory.dart';
-import '../services/sos_service.dart';
 import '../widgets/app_theme.dart';
 
 /// Screen shown after SOS is activated.
@@ -25,7 +24,6 @@ class SosActiveScreen extends StatefulWidget {
 
 class _SosActiveScreenState extends State<SosActiveScreen>
     with TickerProviderStateMixin {
-  final _sosService = SosService();
   late SosMessage _message;
   late AnimationController _ringController;
   late AnimationController _flashController;
@@ -52,13 +50,15 @@ class _SosActiveScreenState extends State<SosActiveScreen>
       CurvedAnimation(parent: _flashController, curve: Curves.easeInOut),
     );
 
-    // Initialize SOS message and broadcasting
-    if (widget.message != null) {
-      // Message passed from confirmation screen
-      _initializeWithMessage(widget.message!);
+    final message = widget.message;
+    if (message != null &&
+        widget.protocolEnvelope != null &&
+        widget.onConfirmedSos != null) {
+      _initializeWithMessage(message);
     } else {
-      // Fallback: create new message (for backward compatibility)
-      _initializeSosMessage();
+      _isLoading = false;
+      _errorMessage =
+          'Secure SOS runtime is unavailable. This device did not send an SOS.';
     }
   }
 
@@ -70,44 +70,10 @@ class _SosActiveScreenState extends State<SosActiveScreen>
       if (!mounted) return;
       setState(() => _isLoading = false);
 
-      final envelope = widget.protocolEnvelope;
-      final activateV1 = widget.onConfirmedSos;
-      if (envelope != null && activateV1 != null) {
-        await activateV1(ConfirmedSosMessage(
-          legacyMessage: message,
-          envelope: envelope,
-        ));
-      } else {
-        // Legacy route remains operational for callers outside v1 composition.
-        await _sosService.broadcastSos(message);
-      }
-
-      // Optional: keep relay simulation for UI feedback animation
-      _sosService.startRelaySimulation(_message, (updated) {
-        if (mounted) setState(() => _message = updated);
-      });
-    } catch (e) {
-      if (mounted) {
-        setState(() {
-          _isLoading = false;
-          _errorMessage = e.toString().replaceFirst('Exception: ', '');
-        });
-      }
-    }
-  }
-
-  /// Create the SOS message with real GPS coordinates
-  Future<void> _initializeSosMessage() async {
-    try {
-      _message = await _sosService.createSosMessage();
-
-      if (!mounted) return;
-      setState(() => _isLoading = false);
-
-      // Start simulating relay growth
-      _sosService.startRelaySimulation(_message, (updated) {
-        if (mounted) setState(() => _message = updated);
-      });
+      await widget.onConfirmedSos!(ConfirmedSosMessage(
+        legacyMessage: message,
+        envelope: widget.protocolEnvelope!,
+      ));
     } catch (e) {
       if (mounted) {
         setState(() {
@@ -122,12 +88,10 @@ class _SosActiveScreenState extends State<SosActiveScreen>
   void dispose() {
     _ringController.dispose();
     _flashController.dispose();
-    _sosService.dispose(disposeTransports: widget.onConfirmedSos == null);
     super.dispose();
   }
 
   void _cancelSos() {
-    _sosService.cancelSos();
     Navigator.pop(context);
   }
 
@@ -161,9 +125,9 @@ class _SosActiveScreenState extends State<SosActiveScreen>
         children: [
           FadeTransition(
             opacity: _flashAnimation,
-            child: const Text(
-              '⚠ SOS SENT',
-              style: TextStyle(
+            child: Text(
+              _errorMessage == null ? '⚠ SOS SENT' : 'SOS NOT SENT',
+              style: const TextStyle(
                 color: AppTheme.sosRed,
                 fontSize: 22,
                 fontWeight: FontWeight.w900,
@@ -173,7 +137,9 @@ class _SosActiveScreenState extends State<SosActiveScreen>
           ),
           const SizedBox(height: 4),
           Text(
-            'EMERGENCY BROADCAST ACTIVE',
+            _errorMessage == null
+                ? 'EMERGENCY BROADCAST ACTIVE'
+                : 'AUTHENTICATED RELAY IS UNAVAILABLE',
             style: TextStyle(
               color: AppTheme.textMuted,
               fontSize: 9,
@@ -187,7 +153,7 @@ class _SosActiveScreenState extends State<SosActiveScreen>
 
   // ── Main body with pulse animation and data cards ─────────────────────────
   Widget _buildBody() {
-    // Show error if GPS acquisition failed
+    // Fail closed if there is no authenticated SOS runtime.
     if (_errorMessage != null) {
       return Center(
         child: Padding(
@@ -207,14 +173,14 @@ class _SosActiveScreenState extends State<SosActiveScreen>
                   ),
                 ),
                 child: Icon(
-                  Icons.location_disabled_rounded,
+                  Icons.error_outline_rounded,
                   color: AppTheme.warningOrange,
                   size: 40,
                 ),
               ),
               const SizedBox(height: 24),
               const Text(
-                'GPS UNAVAILABLE',
+                'SECURE SOS UNAVAILABLE',
                 style: TextStyle(
                   color: AppTheme.sosRed,
                   fontSize: 18,
@@ -474,10 +440,11 @@ class _SosActiveScreenState extends State<SosActiveScreen>
     );
   }
 
-  // ── Relay card with live loading indicator ────────────────────────────────
+  // ── Honest relay status ───────────────────────────────────────────────────
   Widget _buildRelayCard() {
-    final hasRelays = _message.relayCount > 0;
-    final color = hasRelays ? AppTheme.successGreen : AppTheme.warningOrange;
+    // The current transport has no delivery receipt protocol. A connected
+    // peer is not proof that this SOS was accepted or forwarded.
+    final color = AppTheme.warningOrange;
 
     return Container(
       width: double.infinity,
@@ -497,7 +464,7 @@ class _SosActiveScreenState extends State<SosActiveScreen>
               borderRadius: BorderRadius.circular(10),
             ),
             child: Icon(
-              hasRelays ? Icons.hub_rounded : Icons.search_rounded,
+              Icons.search_rounded,
               color: color,
               size: 16,
             ),
@@ -518,7 +485,7 @@ class _SosActiveScreenState extends State<SosActiveScreen>
                 ),
                 const SizedBox(height: 3),
                 Text(
-                  _message.relayStatus,
+                  'Delivery not confirmed',
                   style: TextStyle(
                     color: color,
                     fontSize: 13,
@@ -529,32 +496,6 @@ class _SosActiveScreenState extends State<SosActiveScreen>
               ],
             ),
           ),
-          // Loading spinner while waiting for first relay
-          if (!hasRelays)
-            SizedBox(
-              width: 16,
-              height: 16,
-              child: CircularProgressIndicator(
-                color: AppTheme.warningOrange,
-                strokeWidth: 1.5,
-              ),
-            ),
-          if (hasRelays)
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
-              decoration: BoxDecoration(
-                color: color.withValues(alpha: 0.15),
-                borderRadius: BorderRadius.circular(20),
-              ),
-              child: Text(
-                '×${_message.relayCount}',
-                style: TextStyle(
-                  color: color,
-                  fontSize: 12,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-            ),
         ],
       ),
     );

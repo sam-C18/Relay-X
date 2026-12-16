@@ -5,12 +5,12 @@ RELAYX is an offline emergency SOS communication project exploring device-to-dev
 ## Current status
 
 - The Flutter app creates signed SOS envelopes and stores them locally before attempting peer delivery. Google Nearby Connections searches for peers, and the active relay strategy forwards accepted messages to other connected peers until expiry or the hop limit. BLE advertising is not active; Classic Bluetooth/SPP is out of scope.
-- Receivers verify Ed25519 signatures against manually enrolled peer keys. Every relay and gateway device must trust the SOS origin key before accepting and forwarding it.
+- Each device derives its origin ID from its Ed25519 public key. Packets carry the public key, signature, timestamp, and random nonce; relays verify the signature without manual peer enrollment.
 - `backend/app/` provides a versioned API, SQLite-default persistence configuration, SOS schemas, and health and SOS endpoints.
 - `dashboard/` provides a decoupled API client, SOS list, UI states, and a vendor-neutral map adapter seam.
 - `contracts/` defines the v1 SOS envelope and delivery states.
 
-An internet-connected gateway uploads queued SOS records while the app is open when built with `RELAYX_API_BASE_URL` set to a reachable HTTPS API ending in `/api/v1`. The mobile Feed loads active backend SOS records and plots their locations on OpenStreetMap tiles. These radio, gateway, and map flows still require validation on the review phones and backend. Messages with unknown signing keys are rejected.
+An internet-connected gateway uploads queued SOS records while the app is open when built with `RELAYX_API_BASE_URL` set to a reachable HTTPS API ending in `/api/v1`. The mobile Feed loads active backend SOS records and plots their locations on OpenStreetMap tiles. These radio, gateway, and map flows still require validation on the review phones and backend.
 
 ## Architecture and team workflow
 
@@ -22,8 +22,8 @@ See [development setup](docs/development-setup.md) for mobile, API, and dashboar
 
 ## Shared SOS protocol
 
-The v1 JSON Schema is [contracts/sos-message.schema.json](contracts/sos-message.schema.json), with shared fixtures under `contracts/fixtures/`. Message identity is stable across transports and is the deduplication key. The coordinator rejects expired, invalid, unauthenticated, and legacy-format incoming frames; accepted v1 messages are deduplicated and stored with a durable backend-sync outbox record. The outbox does not currently have an upload worker. Delivery status distinguishes peer/link state from backend synchronization; neither means emergency responders have acted.
+The v1.1 JSON Schema is [contracts/sos-message.schema.json](contracts/sos-message.schema.json), with shared fixtures under `contracts/fixtures/`. The coordinator rejects expired, invalidly signed, replayed, and legacy-format incoming frames; accepted messages are stored with a durable backend-sync outbox record. Delivery status distinguishes peer/link state from backend synchronization; neither means emergency responders have acted.
 
 ## Important safety and privacy note
 
-SOS data contains sensitive location information. Mobile Ed25519 signing and secure private-key storage are implemented, but production trust enrollment, key distribution, rotation, revocation, and recovery are not. Do not use real personal location data in development fixtures or log raw SOS payloads.
+SOS data contains sensitive location information. Ed25519 signatures prove that a packet was created by the holder of its private key and was not altered; self-generated keys do not prove a real-world identity or provide revocation and recovery. Do not use real personal location data in development fixtures or log raw SOS payloads.

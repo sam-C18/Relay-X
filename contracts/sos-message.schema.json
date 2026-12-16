@@ -1,15 +1,16 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://relayx.example/contracts/sos-message-1.0.schema.json",
+  "$id": "https://relayx.example/contracts/sos-message-1.1.schema.json",
   "title": "RELAYX SOS Message",
   "description": "Versioned logical SOS envelope. Transport framing and relay policy are defined separately.",
   "type": "object",
   "additionalProperties": false,
-  "required": ["schemaVersion", "messageId", "originId", "createdAt", "expiresAt", "ttlSeconds", "hopCount", "hopLimit", "status", "location"],
+  "required": ["schemaVersion", "messageId", "originId", "nonce", "createdAt", "expiresAt", "ttlSeconds", "hopCount", "hopLimit", "status", "location", "authentication"],
   "properties": {
-    "schemaVersion": { "const": "1.0" },
+    "schemaVersion": { "const": "1.1" },
     "messageId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Stable globally unique identifier used for deduplication across transports and gateways." },
-    "originId": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Opaque authenticated origin identifier; must not be a hardware model or personal identifier." },
+    "originId": { "type": "string", "pattern": "^[0-9a-f]{64}$", "description": "Lowercase SHA-256 hex digest of the Ed25519 public key." },
+    "nonce": { "type": "string", "minLength": 1, "maxLength": 128, "description": "Random per-message replay token, signed by the origin and unique for this origin." },
     "createdAt": { "type": "string", "format": "date-time" },
     "expiresAt": { "type": "string", "format": "date-time" },
     "ttlSeconds": { "type": "integer", "minimum": 0, "description": "Remaining lifetime at this hop. Receivers reject expired messages and must not increase this value." },
@@ -29,12 +30,12 @@
     },
     "authentication": {
       "type": "object",
-      "description": "Optional Ed25519 origin authentication. The signature covers schemaVersion, messageId, originId, createdAt, expiresAt, hopLimit, status, and location. ttlSeconds and hopCount are relay-mutable and excluded.",
+      "description": "Required self-certifying Ed25519 authentication. Relays hash publicKey and verify originId, then verify the signature over schemaVersion, messageId, originId, nonce, createdAt, expiresAt, hopLimit, status, and location. ttlSeconds and hopCount are relay-mutable and excluded.",
       "additionalProperties": false,
-      "required": ["algorithm", "keyId", "signature"],
+      "required": ["algorithm", "publicKey", "signature"],
       "properties": {
         "algorithm": { "const": "Ed25519" },
-        "keyId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "publicKey": { "type": "string", "pattern": "^[A-Za-z0-9+/]{43}=$", "description": "Base64-encoded 32-byte Ed25519 public key." },
         "signature": { "type": "string", "pattern": "^[A-Za-z0-9+/]{86}==$" }
       }
     }

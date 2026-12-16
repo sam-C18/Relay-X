@@ -3,7 +3,6 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
-import 'package:cryptography/cryptography.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as paths;
 import 'package:signallost/foundation/application/inbound_coordinator.dart';
@@ -54,7 +53,8 @@ const _seed = <int>[
   1,
   0,
 ];
-const _originId = 'integration-test-origin';
+const _originId =
+    '141ddf2e77d4f690748cf74ecd390d44687d477b31b8931fa37abd02c35dbaba';
 
 class _MemoryValues implements SecureValueStore {
   final Map<String, String> values = {};
@@ -64,15 +64,6 @@ class _MemoryValues implements SecureValueStore {
 
   @override
   Future<void> write(String key, String value) async => values[key] = value;
-}
-
-class _TrustedKeys implements TrustedPublicKeyStore {
-  _TrustedKeys(this.key);
-  final SimplePublicKey? key;
-
-  @override
-  Future<SimplePublicKey?> findTrustedPublicKey(String keyId) async =>
-      keyId == _originId ? key : null;
 }
 
 class _ForwardToRelayTarget implements RelayStrategy {
@@ -209,8 +200,7 @@ void main() {
     await store.close();
   });
 
-  test('legacy SosMessage frames are rejected without relay or sync',
-      () async {
+  test('legacy SosMessage frames are rejected without relay or sync', () async {
     final store = await _openStore(paths.join(directory.path, 'legacy.db'));
     final port = MockCommunicationPort();
     final strategy = _ForwardToRelayTarget();
@@ -244,7 +234,7 @@ void main() {
     await store.close();
   });
 
-  test('unknown-key messages never enter persistence or relay',
+  test('self-authenticating messages are accepted without enrollment',
       () async {
     final store = await _openStore(paths.join(directory.path, 'untrusted.db'));
     final port = MockCommunicationPort();
@@ -254,9 +244,7 @@ void main() {
       communication: communication,
       store: store,
       strategy: strategy,
-      authenticator: Ed25519SosMessageAuthenticator(
-        trustedKeys: _TrustedKeys(null),
-      ),
+      authenticator: const Ed25519SosMessageAuthenticator(),
     );
     await coordinator.start();
     final signed = await Ed25519SosMessageSigner(keyProvider: _keyProvider())
@@ -264,9 +252,9 @@ void main() {
     port.injectIncoming('origin-peer', Uint8List.fromList(signed.encode()));
     await Future<void>.delayed(const Duration(milliseconds: 50));
 
-    expect(await store.messages.hasSeenMessage(signed.messageId), isFalse);
-    expect(await store.outbox.getPending(), isEmpty);
-    expect(strategy.calls, 0);
+    expect(await store.messages.hasSeenMessage(signed.messageId), isTrue);
+    expect(await store.outbox.getPending(), hasLength(1));
+    expect(strategy.calls, 1);
 
     await coordinator.stop();
     await communication.dispose();
@@ -316,10 +304,7 @@ Ed25519KeyProvider _keyProvider() => SecureEd25519KeyProvider(
     );
 
 Future<Ed25519SosMessageAuthenticator> _authenticator() async {
-  final keyPair = await Ed25519().newKeyPairFromSeed(_seed);
-  return Ed25519SosMessageAuthenticator(
-    trustedKeys: _TrustedKeys(await keyPair.extractPublicKey()),
-  );
+  return const Ed25519SosMessageAuthenticator();
 }
 
 InboundCoordinator _coordinator({

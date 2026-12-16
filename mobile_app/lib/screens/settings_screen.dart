@@ -24,21 +24,19 @@ class SettingsScreen extends StatefulWidget {
     this.localKeyFingerprint,
     this.localOriginId,
     this.localPublicKeyBase64,
-    this.trustPeerKey,
   });
 
   final DebugDrillController? drillController;
   final Future<String> Function()? localKeyFingerprint;
   final String? localOriginId;
   final Future<String> Function()? localPublicKeyBase64;
-  final Future<void> Function(String originId, String publicKeyBase64)?
-      trustPeerKey;
 
   @override
   State<SettingsScreen> createState() => _SettingsScreenState();
 }
 
-class _SettingsScreenState extends State<SettingsScreen> {
+class _SettingsScreenState extends State<SettingsScreen>
+    with WidgetsBindingObserver {
   bool _bluetoothEnabled = true;
   bool _wifiDirectEnabled = false;
   bool _locationEnabled = true;
@@ -46,7 +44,21 @@ class _SettingsScreenState extends State<SettingsScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     if (!kIsWeb) _refreshPermissionStates();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed && !kIsWeb) {
+      _refreshPermissionStates();
+    }
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<void> _refreshPermissionStates() async {
@@ -74,16 +86,28 @@ class _SettingsScreenState extends State<SettingsScreen> {
   }
 
   Future<void> _enableBluetooth() async {
+    if (_bluetoothEnabled) {
+      await openAppSettings();
+      return;
+    }
     await _enablePermission(Permission.bluetoothScan);
     await _enablePermission(Permission.bluetoothConnect);
     await _enablePermission(Permission.bluetoothAdvertise);
   }
 
   Future<void> _enableNearby() async {
+    if (_wifiDirectEnabled) {
+      await openAppSettings();
+      return;
+    }
     await _enablePermission(Permission.nearbyWifiDevices);
   }
 
   Future<void> _enableLocation() async {
+    if (_locationEnabled) {
+      await openAppSettings();
+      return;
+    }
     await _enablePermission(Permission.location);
   }
 
@@ -116,12 +140,13 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.bluetooth_rounded,
                     title: 'Bluetooth',
                     subtitle:
-                        'Bluetooth permissions required by Nearby Connections',
+                        'Permission status only; Android controls the radio',
                     badgeLabel: 'REQUIRED',
                     value: _bluetoothEnabled,
-                    actionLabel:
-                        _bluetoothEnabled ? null : 'GRANT BLUETOOTH ACCESS',
-                    onAction: _bluetoothEnabled ? null : _enableBluetooth,
+                    actionLabel: _bluetoothEnabled
+                        ? 'MANAGE IN SYSTEM SETTINGS'
+                        : 'GRANT BLUETOOTH ACCESS',
+                    onAction: _enableBluetooth,
                     permNote: 'Android: BLUETOOTH_CONNECT + BLUETOOTH_SCAN\n'
                         'iOS: NSBluetoothAlwaysUsageDescription',
                   ),
@@ -132,13 +157,14 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.wifi_tethering_rounded,
                     title: 'Nearby Connections',
                     subtitle:
-                        'Google peer-to-peer transport over available radios',
+                        'Permission for automatic peer discovery and connection',
                     badgeLabel: 'NEARBY',
                     badgeColor: AppTheme.wifiBlue,
                     value: _wifiDirectEnabled,
-                    actionLabel:
-                        _wifiDirectEnabled ? null : 'GRANT NEARBY ACCESS',
-                    onAction: _wifiDirectEnabled ? null : _enableNearby,
+                    actionLabel: _wifiDirectEnabled
+                        ? 'MANAGE IN SYSTEM SETTINGS'
+                        : 'GRANT NEARBY ACCESS',
+                    onAction: _enableNearby,
                     permNote: 'Android: Nearby Wi-Fi / Bluetooth permissions\n'
                         '+ location permission on older Android versions',
                     highlightColor: AppTheme.wifiBlue,
@@ -158,9 +184,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     title: 'Location / GPS',
                     subtitle: 'Embeds coordinates in SOS payload',
                     value: _locationEnabled,
-                    actionLabel:
-                        _locationEnabled ? null : 'GRANT LOCATION ACCESS',
-                    onAction: _locationEnabled ? null : _enableLocation,
+                    actionLabel: _locationEnabled
+                        ? 'MANAGE IN SYSTEM SETTINGS'
+                        : 'GRANT LOCATION ACCESS',
+                    onAction: _enableLocation,
                     permNote: 'Android: ACCESS_FINE_LOCATION\n'
                         'iOS: NSLocationWhenInUseUsageDescription',
                   ),
@@ -293,12 +320,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     icon: Icons.hub_rounded,
                     title: 'Peer Network',
                     subtitle:
-                        'Google Nearby Connections discovers peers and carries SOS relays.',
+                        'Nearby discovers and connects automatically. Relays verify each origin signature without enrollment.',
                   ),
 
                   _buildDeviceIdentityCard(),
-                  if (widget.trustPeerKey != null) _buildPeerTrustCard(),
-
                   const SizedBox(height: 20),
                   _buildStatusSummary(),
                   const SizedBox(height: 8),
@@ -322,7 +347,8 @@ class _SettingsScreenState extends State<SettingsScreen> {
       child: ListTile(
         leading: Icon(Icons.fingerprint_rounded, color: AppTheme.textSecondary),
         title: const Text('Device Identity'),
-        subtitle: const Text('View local Ed25519 public-key fingerprint'),
+        subtitle:
+            const Text('View this device’s self-certifying public identity'),
         trailing: const Icon(Icons.chevron_right_rounded),
         onTap: _showDeviceIdentity,
       ),
@@ -358,7 +384,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       const Text(
-                          'Compare this fingerprint with the device you trust.'),
+                          'This public-key hash is the device Origin ID used in signed SOS packets.'),
                       const SizedBox(height: 10),
                       SelectableText(
                         snapshot.data![0],
@@ -367,7 +393,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
                       const SizedBox(height: 12),
                       if (publicKeyFuture != null) ...[
                         const Text(
-                            'Share these enrollment values with the next device:'),
+                            'Origin ID and public key (included automatically in every SOS):'),
                         const SizedBox(height: 6),
                         SelectableText(
                             'Origin ID: ${widget.localOriginId ?? 'unavailable'}'),
@@ -391,86 +417,6 @@ class _SettingsScreenState extends State<SettingsScreen> {
         ],
       ),
     );
-  }
-
-  Widget _buildPeerTrustCard() => Container(
-        margin: const EdgeInsets.only(bottom: 10),
-        decoration: BoxDecoration(
-          color: AppTheme.surfaceCard,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppTheme.borderColor),
-        ),
-        child: ListTile(
-          leading:
-              Icon(Icons.verified_user_outlined, color: AppTheme.textSecondary),
-          title: const Text('Trust a relay device'),
-          subtitle: const Text('Import its origin ID and public key'),
-          trailing: const Icon(Icons.chevron_right_rounded),
-          onTap: _showTrustPeerDialog,
-        ),
-      );
-
-  Future<void> _showTrustPeerDialog() async {
-    final originId = TextEditingController();
-    final publicKey = TextEditingController();
-    try {
-      final values = await showDialog<Map<String, String>>(
-        context: context,
-        builder: (dialogContext) => AlertDialog(
-          title: const Text('Trust relay device'),
-          content: SingleChildScrollView(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                const Text(
-                    'Compare the key fingerprint in person before trusting this device.'),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: originId,
-                  decoration: const InputDecoration(labelText: 'Origin ID'),
-                ),
-                TextField(
-                  controller: publicKey,
-                  minLines: 2,
-                  maxLines: 4,
-                  decoration: const InputDecoration(
-                      labelText: 'Ed25519 public key (Base64)'),
-                ),
-              ],
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(dialogContext),
-              child: const Text('Cancel'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.pop(dialogContext, {
-                'originId': originId.text,
-                'publicKey': publicKey.text,
-              }),
-              child: const Text('Trust device'),
-            ),
-          ],
-        ),
-      );
-      if (values == null) return;
-      final trust = widget.trustPeerKey;
-      if (trust == null) throw StateError('Trust storage is unavailable');
-      await trust(values['originId']!, values['publicKey']!);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Relay device trusted')),
-      );
-    } catch (error) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Could not trust device: $error')),
-      );
-    } finally {
-      originId.dispose();
-      publicKey.dispose();
-    }
   }
 
   // ── Back header ────────────────────────────────────────────────────────────
@@ -756,9 +702,10 @@ class _SettingsScreenState extends State<SettingsScreen> {
     final IconData icon;
 
     if (_canSendSos) {
-      message = 'Permissions granted. Searching for Nearby Connections peers.';
-      color = AppTheme.successGreen;
-      icon = Icons.check_circle_outline_rounded;
+      message =
+          'Permissions granted. Peer connection is confirmed only when Home shows PEERS above 0.';
+      color = AppTheme.warningOrange;
+      icon = Icons.info_outline_rounded;
     } else {
       message = 'Grant Bluetooth, Nearby and location access to activate SOS.';
       color = AppTheme.sosRed;

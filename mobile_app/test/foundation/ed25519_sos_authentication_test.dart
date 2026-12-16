@@ -39,7 +39,8 @@ const _seed = <int>[
   30,
   31,
 ];
-const _originId = 'test-origin-installation';
+const _originId =
+    '56475aa75463474c0285df5dbf2bcab73da651358839e9b77481b2eab107708c';
 
 class _MemorySecureValues implements SecureValueStore {
   final Map<String, String> values = {};
@@ -53,14 +54,6 @@ class _MemorySecureValues implements SecureValueStore {
   }
 }
 
-class _TrustedKeys implements TrustedPublicKeyStore {
-  final Map<String, SimplePublicKey> keys = {};
-
-  @override
-  Future<SimplePublicKey?> findTrustedPublicKey(String keyId) async =>
-      keys[keyId];
-}
-
 void main() {
   test('signs and verifies Ed25519 known test key', () async {
     final pair = await Ed25519().newKeyPairFromSeed(_seed);
@@ -70,12 +63,11 @@ void main() {
         ..values['relayx.security.ed25519_seed.v1'] = base64Encode(_seed),
     );
     final signer = Ed25519SosMessageSigner(keyProvider: keyProvider);
-    final trusted = _TrustedKeys()..keys[_originId] = publicKey;
-    final authenticator = Ed25519SosMessageAuthenticator(trustedKeys: trusted);
+    const authenticator = Ed25519SosMessageAuthenticator();
     final signed = await signer.sign(_message());
 
     expect(signed.authentication?['algorithm'], 'Ed25519');
-    expect(signed.authentication?['keyId'], _originId);
+    expect(signed.authentication?['publicKey'], base64Encode(publicKey.bytes));
     expect(await authenticator.verify(signed), isTrue);
   });
 
@@ -97,7 +89,8 @@ void main() {
     expect(await (await _authenticator()).verify(forwarded), isTrue);
   });
 
-  test('rejects tampered immutable fields and unknown trusted keys', () async {
+  test('rejects tampered immutable fields and mismatched public keys',
+      () async {
     final signed = await _signedMessage();
     final location = Map<String, Object?>.from(
       signed.payload['location']! as Map<String, Object?>,
@@ -117,8 +110,7 @@ void main() {
 
     expect(await (await _authenticator()).verify(changed), isFalse);
     expect(
-      await Ed25519SosMessageAuthenticator(trustedKeys: _TrustedKeys())
-          .verify(signed),
+      await _verifyWithMismatchedPublicKey(signed),
       isFalse,
     );
   });
@@ -159,10 +151,27 @@ Future<SosEnvelope> _signedMessage() async => Ed25519SosMessageSigner(
     ).sign(_message());
 
 Future<Ed25519SosMessageAuthenticator> _authenticator() async {
-  final trusted = _TrustedKeys();
-  final pair = await Ed25519().newKeyPairFromSeed(_seed);
-  trusted.keys[_originId] = await pair.extractPublicKey();
-  return Ed25519SosMessageAuthenticator(trustedKeys: trusted);
+  return const Ed25519SosMessageAuthenticator();
+}
+
+Future<bool> _verifyWithMismatchedPublicKey(SosEnvelope signed) async {
+  final auth = Map<String, Object?>.from(signed.authentication!)
+    ..['publicKey'] = base64Encode(List<int>.filled(32, 0));
+  return const Ed25519SosMessageAuthenticator().verify(
+    SosEnvelope(
+      messageId: signed.messageId,
+      originId: signed.originId,
+      nonce: signed.nonce,
+      createdAt: signed.createdAt,
+      expiresAt: signed.expiresAt,
+      ttlSeconds: signed.ttlSeconds,
+      hopCount: signed.hopCount,
+      hopLimit: signed.hopLimit,
+      payload: signed.payload,
+      status: signed.status,
+      authentication: auth,
+    ),
+  );
 }
 
 SosEnvelope _message() => SosEnvelope(
