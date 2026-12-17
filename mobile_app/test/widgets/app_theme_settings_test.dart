@@ -6,7 +6,7 @@ import 'package:signallost/foundation/contracts/network_status_monitor.dart';
 import 'package:signallost/widgets/app_theme.dart';
 
 void main() {
-  testWidgets('dashboard renders without overflow at 360x640 text 1.3x',
+  testWidgets('home screen renders without overflow at 360x640 text 1.3x',
       (tester) async {
     await tester.binding.setSurfaceSize(const Size(360, 640));
     tester.view.devicePixelRatio = 1;
@@ -36,10 +36,9 @@ void main() {
     await tester.binding.setSurfaceSize(null);
   });
 
-  testWidgets('settings applies light mode and a custom accent',
+  testWidgets('settings applies light mode and uses the fixed brand accent',
       (tester) async {
     AppTheme.displayTheme.value = RelayxThemeMode.dark;
-    AppTheme.selectedAccent.value = RelayxAccent.crimson;
     await tester.pumpWidget(SignalLostApp(
       homeBuilder: (context) => Scaffold(
         body: TextButton(
@@ -66,21 +65,17 @@ void main() {
     );
     expect(AppTheme.backgroundDark, const Color(0xFFF7F7F3));
 
-    await tester.tap(find.byTooltip('amber'));
-    await tester.pumpAndSettle();
-
-    expect(AppTheme.selectedAccent.value, RelayxAccent.amber);
+    expect(find.text('ACCENT COLOR'), findsNothing);
     expect(
       tester
           .widget<MaterialApp>(find.byType(MaterialApp))
           .theme
           ?.colorScheme
           .primary,
-      AppTheme.accentColorFor(RelayxAccent.amber),
+      AppTheme.sosRed,
     );
 
     await tester.pumpWidget(const SizedBox.shrink());
     AppTheme.displayTheme.value = RelayxThemeMode.dark;
-    AppTheme.selectedAccent.value = RelayxAccent.crimson;
   });
 }

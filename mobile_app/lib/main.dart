@@ -86,8 +86,8 @@ class SignalLostApp extends StatelessWidget {
       LocalSosEnvelopeFactory(
         identityProvider: _installationIdentityProvider,
         policy: const SosV1MessagePolicy(
-          expiresAfter: Duration(minutes: 5),
-          ttlSeconds: 300,
+          expiresAfter: Duration(minutes: 30),
+          ttlSeconds: 1800,
           hopLimit: 8,
         ),
       );
@@ -97,7 +97,6 @@ class SignalLostApp extends StatelessWidget {
     return AnimatedBuilder(
       animation: Listenable.merge([
         AppTheme.displayTheme,
-        AppTheme.selectedAccent,
       ]),
       builder: (context, _) => MaterialApp(
         title: 'RelayX',
@@ -122,6 +121,11 @@ class SignalLostApp extends StatelessWidget {
                 envelopeFactory: (runtime == null && !kIsWeb)
                     ? null
                     : _localSosEnvelopeFactory,
+                onConfirmedSos: runtime == null
+                    ? null
+                    : (confirmed) async {
+                        await runtime!.localPublisher.publish(confirmed);
+                      },
               ),
           '/settings': (context) => SettingsScreen(
                 localKeyFingerprint: runtime?.localPublicKeyFingerprint,

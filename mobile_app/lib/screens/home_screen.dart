@@ -33,6 +33,7 @@ class HomeScreen extends StatefulWidget {
     this.localOriginId,
     this.backendApiBaseUrl = '',
     this.envelopeFactory,
+    this.onConfirmedSos,
     this.enablePlatformServices = true,
   });
 
@@ -43,6 +44,7 @@ class HomeScreen extends StatefulWidget {
   final String? localOriginId;
   final String backendApiBaseUrl;
   final LocalSosEnvelopeFactory? envelopeFactory;
+  final Future<void> Function(ConfirmedSosMessage)? onConfirmedSos;
   final bool enablePlatformServices;
 
   @override
@@ -57,7 +59,18 @@ class _HomeScreenState extends State<HomeScreen> {
   Timer? _tipTimer;
   Timer? _peerRefreshTimer;
   Timer? _outboxRefreshTimer;
+  Timer? _sosCooldownTimer;
+  DateTime? _sosCooldownUntil;
+  int _sosCooldownSecondsRemaining = 0;
   int _tipIndex = 0;
+
+  String get _sosCooldownLabel {
+    final minutes =
+        (_sosCooldownSecondsRemaining ~/ 60).toString().padLeft(2, '0');
+    final seconds =
+        (_sosCooldownSecondsRemaining % 60).toString().padLeft(2, '0');
+    return 'Next SOS in $minutes:$seconds';
+  }
 
   static const _calmTips = [
     'Help is on the way. Stay calm and stay where you are if safe.',
@@ -249,12 +262,14 @@ class _HomeScreenState extends State<HomeScreen> {
     _tipTimer?.cancel();
     _peerRefreshTimer?.cancel();
     _outboxRefreshTimer?.cancel();
+    _sosCooldownTimer?.cancel();
     _bleStatusSubscription?.cancel();
     unawaited(_bleAdapter?.dispose());
     super.dispose();
   }
 
   void _handleSosPressed() async {
+    if (_sosCooldownSecondsRemaining > 0 || _isSending) return;
     final sosService = _sosService;
     if (!kIsWeb && (!_canSendSos || sosService == null)) return;
 
@@ -278,10 +293,18 @@ class _HomeScreenState extends State<HomeScreen> {
               deviceId: 'WEB_BROWSER',
             );
       final envelopeFactory = widget.envelopeFactory;
+      ConfirmedSosMessage? confirmed;
       if (envelopeFactory != null) {
-        await envelopeFactory
+        confirmed = await envelopeFactory
             .createConfirmed(sosMessage)
             .timeout(const Duration(seconds: 3));
+      }
+      if (confirmed != null && widget.onConfirmedSos != null) {
+        await widget.onConfirmedSos!(confirmed);
+      } else if (!kIsWeb) {
+        throw StateError(
+          'SOS relay runtime is unavailable. The SOS was not sent.',
+        );
       }
 
       if (!mounted) return;
@@ -296,6 +319,28 @@ class _HomeScreenState extends State<HomeScreen> {
         _isSending = false;
         _sosSent = true;
         _sentMessage = sosMessage;
+        _sosCooldownUntil = DateTime.now().add(const Duration(seconds: 30));
+        _sosCooldownSecondsRemaining = 30;
+      });
+      _sosCooldownTimer?.cancel();
+      _sosCooldownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        if (!mounted) {
+          timer.cancel();
+          return;
+        }
+        final remaining =
+            _sosCooldownUntil!.difference(DateTime.now()).inSeconds;
+        if (remaining <= 0) {
+          timer.cancel();
+          _tipTimer?.cancel();
+          setState(() {
+            _sosSent = false;
+            _sosCooldownSecondsRemaining = 0;
+            _sosCooldownUntil = null;
+          });
+        } else {
+          setState(() => _sosCooldownSecondsRemaining = remaining);
+        }
       });
     } catch (e) {
       if (!mounted) return;
@@ -349,12 +394,28 @@ class _HomeScreenState extends State<HomeScreen> {
                                 SizedBox(height: compact ? 10 : 16),
                                 Center(
                                     child: SosButton(
-                                  isEnabled: kIsWeb || _canSendSos,
+                                  isEnabled: (kIsWeb || _canSendSos) &&
+                                      _sosCooldownSecondsRemaining == 0,
                                   isSending: _isSending,
                                   isSent: _sosSent,
                                   onPressed: _handleSosPressed,
                                   compact: compact,
                                 )),
+                                if (_sosCooldownSecondsRemaining > 0) ...[
+                                  const SizedBox(height: 2),
+                                  Center(
+                                    child: Text(
+                                      _sosCooldownLabel,
+                                      style: TextStyle(
+                                        color: AppTheme.textSecondary,
+                                        fontSize: 11,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                      ),
+                                    ),
+                                  ),
+                                ],
                                 if (_sosSent) ...[
                                   SizedBox(height: compact ? 10 : 14),
                                   _buildSentTipsAndDetails(),

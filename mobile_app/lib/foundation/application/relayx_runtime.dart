@@ -16,6 +16,7 @@ import 'local_sos_envelope_factory.dart';
 import 'local_sos_publisher.dart';
 import 'backend_sync_worker.dart';
 import 'multi_transport_communication_port.dart';
+import 'pending_peer_relay_worker.dart';
 
 /// Forwards an accepted SOS to all connected peers except the sender.
 class ConnectedPeersRelayStrategy implements RelayStrategy {
@@ -52,6 +53,7 @@ class RelayxRuntime {
     required this.localOriginId,
     required this.keyProvider,
     required this.backendSyncWorker,
+    required this.pendingPeerRelayWorker,
   });
 
   final SqliteSosStorage storage;
@@ -64,6 +66,7 @@ class RelayxRuntime {
   final String localOriginId;
   final SecureEd25519KeyProvider keyProvider;
   final BackendSyncWorker backendSyncWorker;
+  final PendingPeerRelayWorker pendingPeerRelayWorker;
 
   Future<String> localPublicKeyFingerprint() =>
       keyProvider.publicKeyFingerprint();
@@ -115,8 +118,8 @@ class RelayxRuntime {
       envelopeFactory: LocalSosEnvelopeFactory(
         identityProvider: identityProvider,
         policy: const SosV1MessagePolicy(
-          expiresAfter: Duration(minutes: 5),
-          ttlSeconds: 300,
+          expiresAfter: Duration(minutes: 30),
+          ttlSeconds: 1800,
           hopLimit: 8,
         ),
       ),
@@ -125,6 +128,10 @@ class RelayxRuntime {
       localOriginId: originId,
       keyProvider: keyProvider,
       backendSyncWorker: backendSyncWorker,
+      pendingPeerRelayWorker: PendingPeerRelayWorker(
+        outbox: storage.outbox,
+        communication: communication,
+      ),
     );
   }
 
@@ -136,11 +143,13 @@ class RelayxRuntime {
       radioError = error;
     }
     await backendSyncWorker.start();
+    await pendingPeerRelayWorker.start();
     if (radioError != null) throw radioError;
   }
 
   Future<void> dispose() async {
     await backendSyncWorker.dispose();
+    await pendingPeerRelayWorker.dispose();
     await coordinator.stop();
     await bleAdapter.dispose();
     await nearbyAdapter.dispose();

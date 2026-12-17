@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
+import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:nearby_connections/nearby_connections.dart';
 import '../models/sos_message.dart';
 import 'raw_transport_frame.dart';
@@ -54,8 +55,10 @@ class WifiDirectManager {
         serviceId: serviceId,
       );
       _isAdvertising = true;
+      debugPrint('[Nearby] Advertising started.');
       return true;
-    } catch (e) {
+    } catch (error) {
+      debugPrint('[Nearby] Advertising failed: $error');
       return false;
     }
   }
@@ -68,14 +71,17 @@ class WifiDirectManager {
 
     try {
       await _nearby.startDiscovery(
-        serviceId,
+        'RELAYX_Device',
         Strategy.P2P_CLUSTER,
         onEndpointFound: _handleEndpointFound,
         onEndpointLost: (endpointId) => _handleEndpointLost(endpointId ?? ''),
+        serviceId: serviceId,
       );
       _isDiscovering = true;
+      debugPrint('[Nearby] Discovery started.');
       return true;
-    } catch (e) {
+    } catch (error) {
+      debugPrint('[Nearby] Discovery failed: $error');
       return false;
     }
   }
@@ -87,6 +93,7 @@ class WifiDirectManager {
       return true;
     }
     try {
+      debugPrint('[Nearby] Requesting connection to $endpointId.');
       await _nearby.requestConnection(
         deviceName,
         endpointId,
@@ -95,8 +102,9 @@ class WifiDirectManager {
         onDisconnected: _handleDisconnected,
       );
       return true;
-    } catch (e) {
+    } catch (error) {
       _pendingConnectionIds.remove(endpointId);
+      debugPrint('[Nearby] Connection request to $endpointId failed: $error');
       return false;
     }
   }
@@ -138,10 +146,12 @@ class WifiDirectManager {
   void _handleConnectionInitiated(
       String endpointId, ConnectionInfo connectionInfo) {
     // Auto-accept connections for mesh relay
-    _acceptConnection(endpointId);
+    debugPrint('[Nearby] Connection initiated by $endpointId.');
+    unawaited(_acceptConnection(endpointId));
   }
 
   void _handleConnectionResult(String endpointId, Status status) {
+    debugPrint('[Nearby] Connection result for $endpointId: $status.');
     _pendingConnectionIds.remove(endpointId);
     if (status == Status.CONNECTED) {
       if (!_connectedDeviceIds.contains(endpointId)) {
@@ -153,6 +163,7 @@ class WifiDirectManager {
   }
 
   void _handleDisconnected(String endpointId) {
+    debugPrint('[Nearby] Peer disconnected: $endpointId.');
     _pendingConnectionIds.remove(endpointId);
     _connectedDeviceIds.remove(endpointId);
   }
@@ -160,27 +171,33 @@ class WifiDirectManager {
   void _handleEndpointFound(
       String endpointId, String endpointName, String serviceId) {
     // Automatically request connection to discovered endpoints
-    requestConnection(endpointId);
+    debugPrint('[Nearby] Found peer $endpointName ($endpointId).');
+    unawaited(requestConnection(endpointId));
   }
 
   void _handleEndpointLost(String endpointId) {
+    debugPrint('[Nearby] Peer lost: $endpointId.');
     _connectedDeviceIds.remove(endpointId);
     _pendingConnectionIds.remove(endpointId);
   }
 
-  void _acceptConnection(String endpointId) {
+  Future<void> _acceptConnection(String endpointId) async {
     try {
-      _nearby.acceptConnection(
+      await _nearby.acceptConnection(
         endpointId,
         onPayLoadRecieved: _handlePayloadReceived,
       );
-    } catch (_) {}
+    } catch (error) {
+      debugPrint('[Nearby] Accepting $endpointId failed: $error');
+    }
   }
 
   void _handlePayloadReceived(String endpointId, Payload payload) {
     try {
       if (payload.type == PayloadType.BYTES) {
         final bytes = Uint8List.fromList(payload.bytes!);
+        debugPrint(
+            '[Nearby] Received ${bytes.length} bytes from $endpointId.');
         _receivedFramesController
             .add(RawTransportFrame(peerId: endpointId, payload: bytes));
         final jsonString = utf8.decode(bytes);

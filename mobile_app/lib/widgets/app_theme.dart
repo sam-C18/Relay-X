@@ -3,8 +3,6 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 enum RelayxThemeMode { system, dark, light }
 
-enum RelayxAccent { crimson, amber, slate, blue, green }
-
 enum RelayxCardDensity { compact, comfortable }
 
 /// Centralized design tokens for RelayX.
@@ -14,8 +12,6 @@ class AppTheme {
 
   static final ValueNotifier<RelayxThemeMode> displayTheme =
       ValueNotifier(RelayxThemeMode.dark);
-  static final ValueNotifier<RelayxAccent> selectedAccent =
-      ValueNotifier(RelayxAccent.crimson);
   static final ValueNotifier<bool> showGrid = ValueNotifier(true);
   static final ValueNotifier<RelayxCardDensity> cardDensity =
       ValueNotifier(RelayxCardDensity.comfortable);
@@ -32,7 +28,6 @@ class AppTheme {
   static Future<void> loadPreferences() async {
     final preferences = await SharedPreferences.getInstance();
     final themeName = preferences.getString('relayx.ui.theme');
-    final accentName = preferences.getString('relayx.ui.accent');
     showGrid.value = preferences.getBool('relayx.ui.grid') ?? true;
     final densityName = preferences.getString('relayx.ui.density');
     cardDensity.value = RelayxCardDensity.values.firstWhere(
@@ -42,10 +37,6 @@ class AppTheme {
     displayTheme.value = RelayxThemeMode.values.firstWhere(
       (mode) => mode.name == themeName,
       orElse: () => RelayxThemeMode.dark,
-    );
-    selectedAccent.value = RelayxAccent.values.firstWhere(
-      (accent) => accent.name == accentName,
-      orElse: () => RelayxAccent.crimson,
     );
   }
 
@@ -58,24 +49,6 @@ class AppTheme {
       // Theme selection remains usable when persistent preferences are absent.
     }
   }
-
-  static Future<void> setAccent(RelayxAccent value) async {
-    selectedAccent.value = value;
-    try {
-      await (await SharedPreferences.getInstance())
-          .setString('relayx.ui.accent', value.name);
-    } catch (_) {
-      // Theme selection remains usable when persistent preferences are absent.
-    }
-  }
-
-  static Color accentColorFor(RelayxAccent value) => switch (value) {
-        RelayxAccent.crimson => const Color(0xFFC92A2A),
-        RelayxAccent.amber => const Color(0xFFB45309),
-        RelayxAccent.slate => const Color(0xFF64748B),
-        RelayxAccent.blue => const Color(0xFF2778B8),
-        RelayxAccent.green => const Color(0xFF47866A),
-      };
 
   static Future<void> setGridVisible(bool value) async {
     showGrid.value = value;
@@ -112,7 +85,7 @@ class AppTheme {
       _isLight ? const Color(0xFF777A7C) : const Color(0xFF777783);
   static Color get successGreen =>
       _isLight ? const Color(0xFF39764F) : const Color(0xFF55C878);
-  static Color get wifiBlue => accentColorFor(selectedAccent.value);
+  static Color get nearbyGreen => successGreen;
   static Color get activePeer =>
       _isLight ? const Color(0xFF15803D) : const Color(0xFF34D399);
   static Color get pendingAmber =>
@@ -131,7 +104,7 @@ class AppTheme {
 
   static ThemeData _buildTheme(Brightness brightness) {
     final isLight = brightness == Brightness.light;
-    final primary = accentColorFor(selectedAccent.value);
+    const primary = sosRed;
     return ThemeData(
       useMaterial3: true,
       brightness: brightness,
@@ -177,7 +150,7 @@ class AppTheme {
         ),
       ),
       switchTheme: SwitchThemeData(
-        thumbColor: WidgetStatePropertyAll(primary),
+        thumbColor: const WidgetStatePropertyAll(primary),
         trackColor: WidgetStatePropertyAll(
           isLight ? const Color(0xFFD5D8D1) : const Color(0xFF34343A),
         ),

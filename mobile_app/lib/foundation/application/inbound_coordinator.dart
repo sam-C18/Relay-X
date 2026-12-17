@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show debugPrint;
+
 import '../contracts/communication_port.dart';
 import '../contracts/relay_strategy.dart';
 import '../contracts/sos_protocol.dart';
@@ -61,6 +63,7 @@ class InboundCoordinator {
         return;
       }
       if (!await _authenticator.verify(message)) {
+        debugPrint('[SOS] Dropped an incoming frame with an invalid signature.');
         return;
       }
 
@@ -68,7 +71,11 @@ class InboundCoordinator {
       // backend outbox row. This is shared across BLE and Nearby and survives
       // process restarts, unlike the legacy in-memory repository cache.
       final acceptance = await _backendQueue.enqueue(message);
-      if (acceptance == BackendSyncEnqueueResult.duplicate) return;
+      if (acceptance == BackendSyncEnqueueResult.duplicate) {
+        debugPrint('[SOS] Ignored a previously received SOS.');
+        return;
+      }
+      debugPrint('[SOS] Stored a validated incoming SOS.');
       if (message.hopCount >= message.hopLimit) {
         return;
       }
@@ -105,7 +112,8 @@ class InboundCoordinator {
           await _communication.sendToPeer(peerId, _codec.encode(forwarded));
         }
       }
-    } catch (_) {
+    } catch (error) {
+      debugPrint('[SOS] Dropped an invalid incoming frame (${error.runtimeType}).');
       // Malformed or invalidly signed frames are dropped. Production telemetry should
       // report categorized failures without logging SOS coordinates or payloads.
     }

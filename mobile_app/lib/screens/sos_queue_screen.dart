@@ -210,7 +210,7 @@ class _QueueRecordCard extends StatelessWidget {
                 isLocal
                     ? Icons.north_east_rounded
                     : Icons.call_received_rounded,
-                color: isLocal ? AppTheme.wifiBlue : AppTheme.warningOrange,
+                color: isLocal ? AppTheme.sosRed : AppTheme.warningOrange,
                 size: 16,
               ),
               const SizedBox(width: 8),

@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'app_theme.dart';
 
-/// SOS button that activates its callback only after a continuous five-second
+/// SOS button that activates its callback only after a continuous three-second
 /// hold. Releasing early cancels and resets the countdown.
 class SosButton extends StatefulWidget {
   final bool isEnabled;
@@ -26,7 +26,7 @@ class SosButton extends StatefulWidget {
 }
 
 class _SosButtonState extends State<SosButton> with TickerProviderStateMixin {
-  static const _holdDuration = Duration(seconds: 5);
+  static const _holdDuration = Duration(seconds: 3);
 
   late AnimationController _pulseController;
   late AnimationController _holdController;
@@ -192,7 +192,7 @@ class _SosButtonState extends State<SosButton> with TickerProviderStateMixin {
             button: true,
             enabled: widget.isEnabled && !isActivating,
             label: 'SOS emergency signal',
-            hint: 'Press and hold continuously for five seconds to send.',
+            hint: 'Press and hold continuously for three seconds to send.',
             child: Listener(
               behavior: HitTestBehavior.opaque,
               onPointerDown:
@@ -270,10 +270,10 @@ class _SosButtonState extends State<SosButton> with TickerProviderStateMixin {
                                 fit: BoxFit.scaleDown,
                                 child: Text(
                                   _showCancelledMessage
-                                      ? 'CANCELLED / 5.0s'
+                                      ? 'CANCELLED / 3.0s'
                                       : _isHolding
                                           ? 'KEEP HOLDING'
-                                          : 'HOLD 5 SECONDS',
+                                          : 'HOLD 3 SECONDS',
                                   maxLines: 1,
                                   style: TextStyle(
                                     color: Colors.white.withValues(

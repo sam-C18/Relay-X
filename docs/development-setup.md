@@ -4,7 +4,6 @@
 
 - Flutter SDK compatible with the constraint in `mobile_app/pubspec.yaml`.
 - Python 3.11 or newer for the current backend typing and dependency set.
-- A modern browser for the static dashboard.
 - Android/iOS development tools only when working with physical device transports.
 
 ## Mobile
@@ -36,17 +35,10 @@ uvicorn app.main:app --reload
 
 Set `RELAYX_DATABASE_URL` to choose the SQLAlchemy database URL. The default is a local SQLite file. Run tests with `cd backend; python -m pytest`.
 
-## Dashboard
-
-Start the API, then serve the `dashboard` directory from a local HTTP server whose origin is allowed by the backend development CORS configuration. For example:
-
-```powershell
-cd dashboard
-python -m http.server 5500
-```
-
-Open `http://127.0.0.1:5500`. The API client defaults to `http://127.0.0.1:8000/api/v1`; set `window.RELAYX_API_BASE_URL` before the module loads to override it. The map SDK is intentionally not selected; inject an adapter implementing `render(messages)` and optional `dispose()`.
-
 ## Shared protocol
 
-The v1 SOS schema is `contracts/sos-message.schema.json`, with cross-language examples in `contracts/fixtures/`. A locally confirmed SOS is mapped to a v1 envelope, signed, and persisted in SQLite with a backend-sync outbox record before the same canonical bytes are sent through BLE and Google Nearby Connections. Incoming v1 frames from those adapters are owned by the app-scoped `InboundCoordinator`, which validates expiry and protocol fields, verifies authentication against explicitly trusted keys, and atomically deduplicates/persists accepted messages and their outbox records. Unsupported legacy-format incoming frames are rejected rather than promoted to v1. The default relay strategy defers forwarding, so multi-hop forwarding is not operational. The outbox is durable, but a backend upload worker and production key enrollment/distribution are not implemented. BLE and Nearby radio behavior still requires physical-device testing.
+The v1 SOS schema is `contracts/sos-message.schema.json`, with cross-language examples in `contracts/fixtures/`. A locally confirmed SOS is mapped to a v1 envelope with a 30-minute lifetime, signed, and persisted in the app SQLite database with a backend-sync outbox record before its canonical bytes are sent through Google Nearby Connections. Incoming v1 frames from those adapters are owned by the app-scoped `InboundCoordinator`, which validates expiry and protocol fields, verifies authentication against explicitly trusted keys, and atomically deduplicates/persists accepted messages and their outbox records. Unsupported legacy-format incoming frames are rejected rather than promoted to v1. Connected peers receive accepted messages; the pending relay worker retries queued messages every 15 seconds until backend acknowledgement, expiry, or the hop limit. When `RELAYX_API_BASE_URL` is configured, the app-scoped worker uploads pending records to the API and the feed requests active backend records; without it, records remain local. Production key enrollment/distribution and revocation are not implemented, and BLE advertising is not active. Further Nearby radio behavior, including multi-hop relay, still needs physical-device testing.
+
+## Physical-device check — 2026-12-17
+
+Three phones completed an SOS send, acceptance, and relay flow. This confirms Nearby discovery, direct peer delivery, and multi-hop relay for the tested foreground session after correcting the discovery service ID argument. Backend synchronization to the configured Vercel API was also confirmed. The release-signed APK was installed and checked on the test phone. Background delivery remains unverified.

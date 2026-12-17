@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -27,13 +28,35 @@ class IncomingSosFeedScreen extends StatefulWidget {
   State<IncomingSosFeedScreen> createState() => _IncomingSosFeedScreenState();
 }
 
-class _IncomingSosFeedScreenState extends State<IncomingSosFeedScreen> {
-  late Future<List<SosEnvelope>> _alertsFuture;
+class _IncomingSosFeedScreenState extends State<IncomingSosFeedScreen>
+    with WidgetsBindingObserver {
+  List<SosEnvelope> _alerts = const [];
+  Timer? _refreshTimer;
+  bool _isLoading = true;
+  bool _loadFailed = false;
+  bool _isRefreshing = false;
 
   @override
   void initState() {
     super.initState();
-    _alertsFuture = _loadAlerts();
+    WidgetsBinding.instance.addObserver(this);
+    _refresh();
+    _refreshTimer = Timer.periodic(
+      const Duration(seconds: 5),
+      (_) => unawaited(_refresh()),
+    );
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) unawaited(_refresh());
+  }
+
+  @override
+  void dispose() {
+    _refreshTimer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
   }
 
   Future<List<SosEnvelope>> _loadAlerts() async {
@@ -68,7 +91,8 @@ class _IncomingSosFeedScreenState extends State<IncomingSosFeedScreen> {
               final message = codec.decode(
                 Uint8List.fromList(utf8.encode(jsonEncode(item))),
               );
-              if (message.status == 'active' &&
+              if (message.originId != localOriginId &&
+                  message.status == 'active' &&
                   message.expiresAt.isAfter(now)) {
                 alerts[message.messageId] = message;
               }
@@ -85,8 +109,27 @@ class _IncomingSosFeedScreenState extends State<IncomingSosFeedScreen> {
   }
 
   Future<void> _refresh() async {
-    setState(() => _alertsFuture = _loadAlerts());
-    await _alertsFuture;
+    if (_isRefreshing || widget.outbox == null) return;
+    _isRefreshing = true;
+    try {
+      final alerts = await _loadAlerts();
+      if (mounted) {
+        setState(() {
+          _alerts = alerts;
+          _isLoading = false;
+          _loadFailed = false;
+        });
+      }
+    } catch (_) {
+      if (mounted) {
+        setState(() {
+          _isLoading = false;
+          _loadFailed = true;
+        });
+      }
+    } finally {
+      _isRefreshing = false;
+    }
   }
 
   @override
@@ -101,35 +144,29 @@ class _IncomingSosFeedScreenState extends State<IncomingSosFeedScreen> {
             Expanded(
               child: widget.outbox == null
                   ? _buildUnavailable()
-                  : FutureBuilder<List<SosEnvelope>>(
-                      future: _alertsFuture,
-                      builder: (context, snapshot) {
-                        if (snapshot.connectionState != ConnectionState.done) {
-                          return const Center(
-                            child: CircularProgressIndicator(),
-                          );
-                        }
-                        if (snapshot.hasError) return _buildError();
-                        final alerts = snapshot.data ?? const [];
-                        if (alerts.isEmpty) return _buildEmpty();
-                        return RefreshIndicator(
-                          onRefresh: _refresh,
-                          child: ListView.separated(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 24),
-                            itemCount: alerts.length + 1,
-                            separatorBuilder: (_, __) =>
-                                const SizedBox(height: 10),
-                            itemBuilder: (context, index) => index == 0
-                                ? SosIncidentMap(
-                                    messages: alerts,
-                                    loadMapTiles: widget.loadMapTiles,
-                                  )
-                                : _IncomingAlertCard(
-                                    message: alerts[index - 1]),
-                          ),
-                        );
-                      },
-                    ),
+                  : _isLoading && _alerts.isEmpty
+                      ? const Center(child: CircularProgressIndicator())
+                      : _loadFailed && _alerts.isEmpty
+                          ? _buildError()
+                          : _alerts.isEmpty
+                              ? _buildEmpty()
+                              : RefreshIndicator(
+                                  onRefresh: _refresh,
+                                  child: ListView.separated(
+                                    padding: const EdgeInsets.fromLTRB(
+                                        16, 16, 16, 24),
+                                    itemCount: _alerts.length + 1,
+                                    separatorBuilder: (_, __) =>
+                                        const SizedBox(height: 10),
+                                    itemBuilder: (context, index) => index == 0
+                                        ? SosIncidentMap(
+                                            messages: _alerts,
+                                            loadMapTiles: widget.loadMapTiles,
+                                          )
+                                        : _IncomingAlertCard(
+                                            message: _alerts[index - 1]),
+                                  ),
+                                ),
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),

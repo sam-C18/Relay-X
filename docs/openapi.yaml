@@ -45,7 +45,7 @@ paths:
         '422':
           description: Invalid SOS envelope
     get:
-      summary: List unexpired SOS messages for the dashboard
+      summary: List unexpired SOS messages for the mobile feed
       parameters:
         - in: query
           name: limit

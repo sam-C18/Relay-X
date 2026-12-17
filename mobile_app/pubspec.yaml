@@ -48,3 +48,4 @@ flutter:
   uses-material-design: true
   assets:
     - assets/fixtures/sos-message-v1-active.json
+    - assets/brand/

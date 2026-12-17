@@ -7,7 +7,7 @@ import 'package:signallost/screens/sos_sent_screen.dart';
 import 'package:signallost/widgets/sos_button.dart';
 
 void main() {
-  testWidgets('releasing before five seconds cancels without sending',
+  testWidgets('releasing before three seconds cancels without sending',
       (tester) async {
     var sendCount = 0;
     await tester.pumpWidget(_app(onSend: () => sendCount++));
@@ -15,16 +15,16 @@ void main() {
     final gesture = await tester.startGesture(
       tester.getCenter(find.byType(SosButton)),
     );
-    await tester.pump(const Duration(seconds: 4, milliseconds: 900));
+    await tester.pump(const Duration(seconds: 2, milliseconds: 900));
     await gesture.up();
     await tester.pump();
 
     expect(sendCount, 0);
     expect(find.text('SOS'), findsOneWidget);
-    expect(find.text('CANCELLED / 5.0s'), findsOneWidget);
+    expect(find.text('CANCELLED / 3.0s'), findsOneWidget);
   });
 
-  testWidgets('holding for five seconds invokes send exactly once',
+  testWidgets('holding for three seconds invokes send exactly once',
       (tester) async {
     var sendCount = 0;
     await tester.pumpWidget(_app(onSend: () => sendCount++));
@@ -34,7 +34,7 @@ void main() {
     );
     await tester.pump(const Duration(seconds: 2));
     expect(_countdownFinder, findsOneWidget);
-    await tester.pump(const Duration(seconds: 3));
+    await tester.pump(const Duration(seconds: 1));
 
     expect(sendCount, 1);
     expect(find.byType(CircularProgressIndicator), findsOneWidget);
@@ -53,7 +53,7 @@ void main() {
     final gesture = await tester.startGesture(
       tester.getCenter(find.byType(SosButton)),
     );
-    await tester.pump(const Duration(seconds: 5));
+    await tester.pump(const Duration(seconds: 3));
     await tester.pumpAndSettle();
 
     expect(find.byIcon(Icons.check_rounded), findsOneWidget);

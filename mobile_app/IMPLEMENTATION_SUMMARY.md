@@ -10,7 +10,7 @@
 
 # Historical implementation notes — not a verified status report
 
-The claims below describe an earlier implementation snapshot and have not been validated by device tests. In the current repository, BLE advertising is a placeholder, relay progress includes a UI simulation, the FastAPI and dashboard modules were empty before the foundation scaffold, and the gateway has no verified end-to-end caller. Treat the claims below as historical context, not as proof that those flows work.
+The claims below describe an earlier implementation snapshot and have not been validated by device tests. In the current repository, BLE advertising is a placeholder, relay progress includes a UI simulation, the FastAPI module was empty before the foundation scaffold, and the gateway has no verified end-to-end caller. Treat the claims below as historical context, not as proof that those flows work.
 
 ## What Has Been Done
 

@@ -159,7 +159,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     subtitle:
                         'Permission for automatic peer discovery and connection',
                     badgeLabel: 'NEARBY',
-                    badgeColor: AppTheme.wifiBlue,
+                    badgeColor: AppTheme.nearbyGreen,
                     value: _wifiDirectEnabled,
                     actionLabel: _wifiDirectEnabled
                         ? 'MANAGE IN SYSTEM SETTINGS'
@@ -167,7 +167,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     onAction: _enableNearby,
                     permNote: 'Android: Nearby Wi-Fi / Bluetooth permissions\n'
                         '+ location permission on older Android versions',
-                    highlightColor: AppTheme.wifiBlue,
+                    highlightColor: AppTheme.nearbyGreen,
                   ),
 
                   const SizedBox(height: 20),
@@ -255,51 +255,6 @@ class _SettingsScreenState extends State<SettingsScreen>
                       },
                     ),
                   ),
-                  const SizedBox(height: 14),
-                  _buildSectionNote('ACCENT COLOR'),
-                  const SizedBox(height: 8),
-                  ValueListenableBuilder<RelayxAccent>(
-                    valueListenable: AppTheme.selectedAccent,
-                    builder: (context, selected, _) => Row(
-                      children: [
-                        for (final accent in const [
-                          RelayxAccent.crimson,
-                          RelayxAccent.amber,
-                          RelayxAccent.slate,
-                        ])
-                          Padding(
-                            padding: const EdgeInsets.only(right: 14),
-                            child: Tooltip(
-                              message: accent.name,
-                              child: InkWell(
-                                onTap: () => AppTheme.setAccent(accent),
-                                customBorder: const CircleBorder(),
-                                child: Semantics(
-                                  button: true,
-                                  selected: selected == accent,
-                                  label: '${accent.name} accent',
-                                  child: Container(
-                                    width: 34,
-                                    height: 34,
-                                    decoration: BoxDecoration(
-                                      shape: BoxShape.circle,
-                                      color: AppTheme.accentColorFor(accent),
-                                      border: Border.all(
-                                        color: selected == accent
-                                            ? AppTheme.textPrimary
-                                            : AppTheme.borderColor,
-                                        width: selected == accent ? 3 : 1,
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-
                   const SizedBox(height: 24),
 
                   // ── About ──────────────────────────────────────────────
@@ -610,7 +565,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               child: ElevatedButton(
                 onPressed: onAction,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: highlightColor ?? AppTheme.sosRed,
+                  backgroundColor: AppTheme.sosRed,
                   foregroundColor: Colors.white,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(10),

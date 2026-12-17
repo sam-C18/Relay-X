@@ -2,7 +2,7 @@
 
 ## System boundary
 
-The repository is a monorepo with independently runnable mobile, API, and dashboard applications. The shared protocol is the integration boundary; application modules do not import another application's implementation.
+The repository contains a mobile application and API. The shared protocol is the integration boundary; application modules do not import another application's implementation.
 
 ```mermaid
 flowchart LR
@@ -23,13 +23,11 @@ flowchart LR
   OUTBOX --> GW[Gateway worker]
   GW --> API[Versioned FastAPI]
   API --> DB[(Database)]
-  API --> DASH[Dashboard API client]
   CONTRACT[Shared versioned protocol] -.-> T
   CONTRACT -.-> API
-  CONTRACT -.-> DASH
 ```
 
-Peer relay and backend delivery are separate paths. Relay decisions schedule peer sends directly through the transport registry; backend synchronization uses a durable queue and retrying gateway. Backend availability must not gate peer forwarding.
+Peer relay and backend delivery are separate paths. The coordinator sends accepted messages to connected peers, and a periodic worker retries queued messages every 15 seconds. The gateway uploads the same durable outbox; acknowledgement removes a message from the relay queue. Both paths stop at the 30-minute expiry, while peer forwarding also respects the hop limit. Backend availability does not gate peer forwarding.
 
 The inbound coordinator owns the app-scoped receive → authenticate → deduplicate → enqueue → relay-decision loop. Screens present state and invoke use cases; they do not own transport subscriptions.
 
@@ -47,14 +45,10 @@ Confirmed local SOS messages cross the application mapper into v1, are signed an
 
 `backend/app/api/v1` owns HTTP routes, `schemas` own request/response validation, `db` owns persistence models, and `core` owns configuration and sessions. `/healthz` is unversioned operational health; application resources are under `/api/v1`.
 
-## Dashboard boundaries
-
-`dashboard/src/api-client.js` owns HTTP access. `sos-list.js` renders message summaries. `map-view.js` defines an injected map-provider seam without selecting an SDK. Loading, empty, and error states are presented independently of API behavior.
-
 ## Dependency and security rules
 
 - Domain contracts do not depend on Flutter plugins, FastAPI, a map SDK, or a relay strategy implementation.
 - Transport adapters deliver frames; they do not decide which messages to relay.
-- The default relay strategy forwards to all connected peers other than the sender, bounded by message expiry and hop limit.
+- The default relay strategy forwards to connected peers other than the sender. A pending relay worker retries queued messages every 15 seconds until gateway acknowledgement, expiry, or the hop limit.
 - SOS payloads are accepted only after Ed25519 verification against an explicitly trusted public key. Settings supports manual origin ID/public key enrollment; automated rotation and revocation are not implemented.
 - Avoid logging coordinates or raw payloads. Establish retention, privacy, and operational access rules before production use.
